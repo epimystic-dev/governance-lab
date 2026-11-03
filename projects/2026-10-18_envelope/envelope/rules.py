@@ -131,7 +131,9 @@ ALL_RULES: List[Rule] = [
         description=(
             "If the envelope claims a checker ran, it should name the "
             "checker's role so an auditor can see which separation "
-            "was actually invoked."
+            "was actually invoked. An empty or whitespace-only string "
+            "names no role and is treated identically to an absent "
+            "field; the structural layer catches non-string types."
         ),
     ),
     Rule(
@@ -333,10 +335,13 @@ def scan(envelope: Dict[str, Any]) -> ScanResult:
                              "timestamp"))
 
     # ENV-010
-    if checker_run and not checker_role:
+    if checker_run and not (
+        isinstance(checker_role, str) and checker_role.strip()
+    ):
         findings.append(_hit("ENV-010",
                              "self_audit.checker_run=true but "
-                             "checker_role is not named",
+                             "checker_role is absent or names no role "
+                             "(empty or whitespace-only)",
                              "self_audit"))
 
     # ENV-011

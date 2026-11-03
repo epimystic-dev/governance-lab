@@ -217,13 +217,41 @@ class ENV010_CheckerRoleRequiredWhenCheckerRan(unittest.TestCase):
         del env["self_audit"]["checker_role"]
         self.assertIn("ENV-010", scan_rule_ids(env))
 
+    def test_fires_when_role_empty_string(self):
+        env = healthy()
+        env["self_audit"]["checker_role"] = ""
+        self.assertIn("ENV-010", scan_rule_ids(env))
+
+    def test_fires_when_role_whitespace_only(self):
+        env = healthy()
+        env["self_audit"]["checker_role"] = "   "
+        self.assertIn("ENV-010", scan_rule_ids(env))
+
+    def test_fires_when_role_tab_and_newline_only(self):
+        env = healthy()
+        env["self_audit"]["checker_role"] = "\t\n "
+        self.assertIn("ENV-010", scan_rule_ids(env))
+
     def test_silent_when_role_present(self):
         self.assertNotIn("ENV-010", scan_rule_ids(healthy()))
+
+    def test_silent_when_role_has_leading_trailing_whitespace(self):
+        env = healthy()
+        env["self_audit"]["checker_role"] = "  reviewer  "
+        self.assertNotIn("ENV-010", scan_rule_ids(env))
 
     def test_silent_when_checker_did_not_run(self):
         env = healthy()
         env["self_audit"]["checker_run"] = False
         del env["self_audit"]["checker_role"]
+        env["status"] = "partial"
+        env["reasoning_tag"] = "reasoning"
+        self.assertNotIn("ENV-010", scan_rule_ids(env))
+
+    def test_silent_when_checker_did_not_run_and_role_whitespace(self):
+        env = healthy()
+        env["self_audit"]["checker_run"] = False
+        env["self_audit"]["checker_role"] = "   "
         env["status"] = "partial"
         env["reasoning_tag"] = "reasoning"
         self.assertNotIn("ENV-010", scan_rule_ids(env))
