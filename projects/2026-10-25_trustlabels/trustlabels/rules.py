@@ -106,7 +106,11 @@ ALL_RULES: List[Rule] = [
             "An entry labelled trusted:system should ship with the "
             "host and must not derive from an http:// or https:// "
             "source. A trusted:system entry sourced from the "
-            "outside is a mislabelled quarantined entry."
+            "outside is a mislabelled quarantined entry. Leading "
+            "and trailing whitespace on source_ref is stripped "
+            "before the scheme check so an attacker cannot evade "
+            "the rule by writing ' https://evil.example' or "
+            "'\\thttps://...'."
         ),
     ),
     Rule(
@@ -405,9 +409,16 @@ def scan(bundle: Any) -> ScanResult:
                 where,
             ))
 
-        # TL-007: trusted:system from external URL.
+        # TL-007: trusted:system from external URL. Strip whitespace
+        # before the scheme check: an attacker can otherwise evade by
+        # writing ' https://evil.example' or '\thttps://...', which
+        # the structural layer accepts as a non-empty string but the
+        # scheme match misses (startswith sees the leading space/tab,
+        # not 'http'). The rule's purpose is to reject external URLs
+        # regardless of incidental whitespace.
         if label == "trusted:system" and isinstance(source, str):
-            if source.lower().startswith("http://") or source.lower().startswith("https://"):
+            normalised = source.strip().lower()
+            if normalised.startswith("http://") or normalised.startswith("https://"):
                 findings.append(_hit(
                     "TL-007",
                     f"entry {_q(eid)} is trusted:system but source_ref "

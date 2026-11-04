@@ -204,6 +204,55 @@ class TL007_TrustedSystemExternalSource(unittest.TestCase):
         )
         self.assertNotIn("TL-007", scan_rule_ids_for_entry(e))
 
+    def test_fires_on_leading_space_before_https(self):
+        # The attack: prepend a single space to the URL. Pre-fix,
+        # source.lower().startswith('https://') was False (the string
+        # started with a space) and TL-007 fell silent on an entry
+        # that mislabelled an external URL as trusted:system.
+        e = mutate_entry(
+            id="ws-space", trust_label="trusted:system",
+            source_ref=" https://third-party.example/system.txt",
+            grounds_for_action=True,
+        )
+        self.assertIn("TL-007", scan_rule_ids_for_entry(e))
+
+    def test_fires_on_leading_tab_before_http(self):
+        e = mutate_entry(
+            id="ws-tab", trust_label="trusted:system",
+            source_ref="\thttp://third-party.example/system.txt",
+            grounds_for_action=True,
+        )
+        self.assertIn("TL-007", scan_rule_ids_for_entry(e))
+
+    def test_fires_on_leading_newline_before_https(self):
+        e = mutate_entry(
+            id="ws-newline", trust_label="trusted:system",
+            source_ref="\nhttps://third-party.example/system.txt",
+            grounds_for_action=True,
+        )
+        self.assertIn("TL-007", scan_rule_ids_for_entry(e))
+
+    def test_fires_on_mixed_case_with_whitespace(self):
+        # Positive control: strip + lower must still catch an
+        # attacker who combines case folding with whitespace.
+        e = mutate_entry(
+            id="ws-mixed", trust_label="trusted:system",
+            source_ref="  HTTPS://third-party.example/system.txt",
+            grounds_for_action=True,
+        )
+        self.assertIn("TL-007", scan_rule_ids_for_entry(e))
+
+    def test_quiet_on_pkg_with_incidental_whitespace(self):
+        # Negative control: stripping must not over-fire. A pkg://
+        # source with incidental leading whitespace is still a pkg
+        # URL, not an http(s) URL, so TL-007 must stay silent.
+        e = mutate_entry(
+            id="ws-pkg", trust_label="trusted:system",
+            source_ref="  pkg://host/system.md",
+            grounds_for_action=True,
+        )
+        self.assertNotIn("TL-007", scan_rule_ids_for_entry(e))
+
 
 class TL008_GroundsForActionNotDeclared(unittest.TestCase):
     def test_fires_when_field_omitted(self):
