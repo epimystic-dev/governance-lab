@@ -369,6 +369,39 @@ class TL012_ObservedOrQuarantinedWithoutSource(unittest.TestCase):
         )
         self.assertNotIn("TL-012", scan_rule_ids_for_entry(e))
 
+    # Regression: whitespace-only source_ref must not evade TL-012.
+    # Parallel to the TL-007 (2026-11-04) and ENV-010 (2026-11-03)
+    # whitespace-evasion fixes: the pre-fix check `if not source:` was
+    # Python truthiness and silently accepted any non-empty string,
+    # including bare whitespace that names no provenance. A downstream
+    # auditor reading `' '` as "source_ref present" would treat an
+    # otherwise-unlabelled quarantined entry as sourced - the exact
+    # outcome TL-012 is meant to refuse.
+    def test_fires_on_single_space_source(self):
+        e = mutate_entry(trust_label="quarantined:web", source_ref=" ")
+        self.assertIn("TL-012", scan_rule_ids_for_entry(e))
+
+    def test_fires_on_tab_only_source(self):
+        e = mutate_entry(trust_label="quarantined:tool-output", source_ref="\t")
+        self.assertIn("TL-012", scan_rule_ids_for_entry(e))
+
+    def test_fires_on_newline_only_source(self):
+        e = mutate_entry(trust_label="observed:tool", source_ref="\n")
+        self.assertIn("TL-012", scan_rule_ids_for_entry(e))
+
+    def test_fires_on_mixed_whitespace_source(self):
+        e = mutate_entry(trust_label="observed:user", source_ref=" \t\n ")
+        self.assertIn("TL-012", scan_rule_ids_for_entry(e))
+
+    # Positive control: incidental leading/trailing whitespace on an
+    # otherwise-legitimate source_ref must NOT over-fire TL-012.
+    def test_quiet_on_source_with_incidental_whitespace(self):
+        e = mutate_entry(
+            trust_label="quarantined:web",
+            source_ref="  https://example.test/doc  ",
+        )
+        self.assertNotIn("TL-012", scan_rule_ids_for_entry(e))
+
 
 class TL013_PromotionTargetIsHazardLevel(unittest.TestCase):
     def test_fires_on_untrusted_to_quarantined_laundering(self):

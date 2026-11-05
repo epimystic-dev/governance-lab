@@ -166,7 +166,14 @@ ALL_RULES: List[Rule] = [
         description=(
             "An entry labelled observed:* or quarantined:* should "
             "carry a source_ref that names where it came from. "
-            "Provenance without a source is unfalsifiable."
+            "Provenance without a source is unfalsifiable. "
+            "Leading and trailing whitespace are stripped before "
+            "the presence check so a source_ref of ' ', '\\t', "
+            "'\\n' or any whitespace-only string is treated as "
+            "absent; an attacker cannot otherwise escape the rule "
+            "by writing a blank string that satisfies the "
+            "structural non-empty-string constraint but names no "
+            "provenance."
         ),
     ),
     Rule(
@@ -469,11 +476,17 @@ def scan(bundle: Any) -> ScanResult:
                     where,
                 ))
 
-        # TL-012: observed/quarantined without source_ref.
+        # TL-012: observed/quarantined without source_ref. Strip
+        # whitespace before the presence check: an attacker can
+        # otherwise evade by writing ' ', '\t', '\n' or any
+        # whitespace-only string, which the structural layer accepts
+        # as a non-empty string (truthy to Python) but which names no
+        # provenance. The rule's purpose is to reject missing
+        # provenance regardless of incidental whitespace.
         if isinstance(label, str) and (
             label.startswith("observed:") or label.startswith("quarantined:")
         ):
-            if not source:
+            if not (isinstance(source, str) and source.strip()):
                 findings.append(_hit(
                     "TL-012",
                     f"entry {_q(eid)} is {_q(label)} but has no source_ref",
