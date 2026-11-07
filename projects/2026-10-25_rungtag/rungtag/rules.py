@@ -9,7 +9,7 @@ loop that could cause-check the counterfactual claim.
 
 Rules
 -----
-Nine rules under the prefix ``RT-``. Each one is documented in the
+Ten rules under the prefix ``RT-``. Each one is documented in the
 project README; the shared contract test asserts every registry id
 appears there.
 """
@@ -130,6 +130,20 @@ ALL_RULES: List[Rule] = [
             "canonical token for an iterated reasoning pass."
         ),
     ),
+    Rule(
+        id="RT-010",
+        severity=Severity.MEDIUM,
+        title="normal combined with a non-trivial depth token",
+        description=(
+            "``normal`` names a single-pass, routine output and is "
+            "mutually exclusive with ``reasoning``, ``iterated``, "
+            "and ``reasoning-iterated``. A tuple that pairs "
+            "``normal`` with any of those is self-contradictory: "
+            "``parse_tag`` picks the first primary so a consumer "
+            "reading ``pt.primary`` can see a different reasoning "
+            "depth than a consumer reading the raw tag."
+        ),
+    ),
 ]
 
 
@@ -247,6 +261,25 @@ def scan(
                 f"known primary tokens: {_qlist(sorted(PRIMARY_TOKENS))}",
                 where,
             ))
+
+        # RT-010: 'normal' alongside a non-trivial depth token in the
+        # same tuple. parse_tag picks the FIRST primary, so a reader
+        # of pt.primary sees one depth while the raw tag claims
+        # another; the semantic contradiction has to fire on either
+        # ordering.
+        if "normal" in pt.tokens:
+            contradictions = tuple(
+                t for t in ("reasoning", "iterated", "reasoning-iterated")
+                if t in pt.tokens
+            )
+            if contradictions:
+                findings.append(_hit(
+                    "RT-010",
+                    f"tag contains 'normal' with "
+                    f"{_qlist(contradictions)}; 'normal' is mutually "
+                    f"exclusive with non-trivial depth tokens",
+                    where,
+                ))
 
         # RT-007: unknown rung dimension (rung-N with N not in 1..3).
         urungs = unknown_rungs(pt)

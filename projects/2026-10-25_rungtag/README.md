@@ -1,7 +1,7 @@
 # rungtag
 
 **Reasoning-depth-tag linter** for text streams. One file; a parser that splits a
-transcript into blocks; a tag grammar `(TOKEN(, TOKEN)*)`; nine rules under `RT-NNN`
+transcript into blocks; a tag grammar `(TOKEN(, TOKEN)*)`; ten rules under `RT-NNN`
 that catch the real failure modes - a substantive block with no tag, an iterated
 tag claimed with no checker named, a Pearl-ladder `rung-3` claim with no iterated
 loop that could cause-check it, overclaims on blocks too short to require the depth
@@ -125,15 +125,23 @@ Rung dimensions (optional, Pearl ladder):
 | `RT-007` | MEDIUM | unknown rung dimension (e.g. `rung-4`) |
 | `RT-008` | MEDIUM | unknown primary token |
 | `RT-009` | MEDIUM | `iterated` present without `reasoning` in the same tuple |
+| `RT-010` | MEDIUM | `normal` combined with `reasoning` / `iterated` / `reasoning-iterated` |
 
 Rule bodies live in `rungtag/rules.py`; the registry is `rungtag.ALL_RULES`.
+
+`RT-010` closes a bypass of the overclaim and iterated-grounding rules: `parse_tag`
+reports the first primary token it encounters, so a tuple like `(normal, reasoning-iterated)`
+leaves `pt.primary == "normal"` while the raw tag still claims the maker-checker loop
+ran. A reader of `pt.primary` sees a routine pass; a reader of the raw tag sees an
+iterated one. `RT-010` fires on the contradiction directly, regardless of the token
+order.
 
 ## Honest scope
 
 What this does:
 
 - Splits a text stream into blocks and reads one `tag:` header per block.
-- Flags nine named inconsistencies by rule id.
+- Flags ten named inconsistencies by rule id.
 - Prints an ASCII-safe text report (non-ASCII rendered as `<U+XXXX>`) or a JSON report.
 
 What this does not do:

@@ -213,6 +213,87 @@ class RT009_IteratedAlone(unittest.TestCase):
         self.assertNotIn("RT-009", scan_rule_ids(text))
 
 
+class RT010_NormalWithNonTrivialPrimary(unittest.TestCase):
+    # Regression: parse_tag picks the FIRST primary token, so a tuple
+    # like (normal, reasoning-iterated) left pt.primary == 'normal'
+    # and the overclaim and iterated-grounding rules fell silent -
+    # the raw tag still claimed the maker-checker loop ran but
+    # downstream code reading pt.primary saw a routine pass. Each of
+    # the orderings and each of the contradicting tokens has to fire
+    # RT-010; the explicitly-permitted (reasoning, iterated) pairing
+    # and bare (normal) stay silent.
+
+    def test_fires_on_normal_then_reasoning(self):
+        text = (
+            "## block\n"
+            "tag: (normal, reasoning)\n"
+            "\n"
+            + ("content so RT-001 does not fire. " * 20)
+        )
+        self.assertIn("RT-010", scan_rule_ids(text))
+
+    def test_fires_on_normal_then_iterated_with_checker(self):
+        text = (
+            "## block\n"
+            "tag: (normal, iterated)\n"
+            "checker: reviewer\n"
+            "\n"
+            + ("content so RT-001 and RT-002 do not fire. " * 20)
+        )
+        self.assertIn("RT-010", scan_rule_ids(text))
+
+    def test_fires_on_normal_then_reasoning_iterated_with_checker(self):
+        text = (
+            "## block\n"
+            "tag: (normal, reasoning-iterated)\n"
+            "checker: reviewer\n"
+            "\n"
+            + ("content so RT-001 and RT-002 do not fire. " * 20)
+        )
+        self.assertIn("RT-010", scan_rule_ids(text))
+
+    def test_fires_regardless_of_token_order(self):
+        text = (
+            "## block\n"
+            "tag: (reasoning, normal)\n"
+            "\n"
+            + ("content so RT-001 does not fire. " * 20)
+        )
+        self.assertIn("RT-010", scan_rule_ids(text))
+
+    def test_quiet_on_normal_alone(self):
+        text = (
+            "## block\n"
+            "tag: (normal)\n"
+            "\n"
+            "a short note.\n"
+        )
+        self.assertNotIn("RT-010", scan_rule_ids(text))
+
+    def test_quiet_on_reasoning_iterated_pairing(self):
+        # (reasoning, iterated) is the explicitly-permitted compound
+        # (see CLAUDE.md: "Tags compose: (reasoning, iterated) valid").
+        # RT-010 must not over-fire on it.
+        text = (
+            "## block\n"
+            "tag: (reasoning, iterated)\n"
+            "checker: reviewer\n"
+            "\n"
+            + ("content so RT-001 does not fire. " * 20)
+        )
+        self.assertNotIn("RT-010", scan_rule_ids(text))
+
+    def test_quiet_on_normal_with_rung1(self):
+        # rung-1 is not a primary token and does not contradict normal.
+        text = (
+            "## block\n"
+            "tag: (normal, rung-1)\n"
+            "\n"
+            + ("content so RT-001 does not fire. " * 20)
+        )
+        self.assertNotIn("RT-010", scan_rule_ids(text))
+
+
 class HealthyBaselineIsClean(unittest.TestCase):
     def test_canonical_healthy_text_has_no_findings(self):
         ids = scan_rule_ids(healthy_text())
