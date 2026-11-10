@@ -185,6 +185,26 @@ ALL_RULES: List[Rule] = [
             "non-empty reasons)."
         ),
     ),
+    Rule(
+        id="ENV-015",
+        severity=Severity.MEDIUM,
+        title="finding evidence_refs contains a boolean value",
+        description=(
+            "A finding's evidence_refs entry must be a JSON integer. "
+            "bool is a subclass of int in Python, so True and False "
+            "pass ENV-011's isinstance(_, int) check and - when the "
+            "evidence array has enough items - also pass its range "
+            "check (True == 1, False == 0). The structural layer "
+            "excludes bool from integer; this rule catches the same "
+            "value when a lax caller ran a relaxed schema fork or "
+            "invoked scan() without validate() first. A Python reader "
+            "indexing evidence[True] silently refers to evidence[1]; "
+            "a reader in another language errors on the same input. "
+            "Parallel to AL-011 (non-integer seq, with the same "
+            "bool-is-int-subclass carve-out) and TL-014 "
+            "(non-boolean grounds_for_action type-confusion)."
+        ),
+    ),
 ]
 
 
@@ -344,13 +364,24 @@ def scan(envelope: Dict[str, Any]) -> ScanResult:
                              "(empty or whitespace-only)",
                              "self_audit"))
 
-    # ENV-011
+    # ENV-011 / ENV-015. bool is a subclass of int in Python, so True
+    # and False pass isinstance(_, int) and (because True == 1,
+    # False == 0) also pass the range check whenever evidence has
+    # enough items; firing ENV-015 before ENV-011 partitions the two
+    # defects so a single bad ref is reported exactly once.
     for i, f in enumerate(findings_in):
         refs = f.get("evidence_refs") or []
         if not isinstance(refs, list):
             refs = [refs]
         for r in refs:
-            if not isinstance(r, int) or r < 0 or r >= len(evidence):
+            if isinstance(r, bool):
+                findings.append(_hit(
+                    "ENV-015",
+                    f"finding[{i}].evidence_refs contains boolean "
+                    f"{r!r}; bool is an int subclass but is not a "
+                    f"valid evidence index",
+                    f"findings/{i}/evidence_refs"))
+            elif not isinstance(r, int) or r < 0 or r >= len(evidence):
                 findings.append(_hit(
                     "ENV-011",
                     f"finding[{i}].evidence_refs contains "

@@ -404,6 +404,75 @@ class VerdictRollup(unittest.TestCase):
         self.assertEqual(scan(env).verdict, Verdict.NEEDS_ATTENTION)
 
 
+class ENV015_EvidenceRefsBoolean(unittest.TestCase):
+    """A bool in evidence_refs passes isinstance(_, int) because bool is
+    an int subclass in Python. When evidence has enough items the bool
+    also lands in range (True == 1, False == 0), so ENV-011 falls
+    silent. ENV-015 catches the type-confusion directly.
+    """
+
+    def _env_with_refs(self, refs, n_evidence=2):
+        env = healthy()
+        env["evidence"] = [
+            {"claim": f"c{i}", "kind": "file", "ref": f"r{i}"}
+            for i in range(n_evidence)
+        ]
+        env["findings"] = [{
+            "id": "F-1", "severity": "LOW", "message": "x",
+            "evidence_refs": refs,
+        }]
+        return env
+
+    def test_fires_on_true_when_in_range(self):
+        # True == 1, evidence length 2: in range as int, but a bool.
+        env = self._env_with_refs([True], n_evidence=2)
+        ids = scan_rule_ids(env)
+        self.assertIn("ENV-015", ids)
+        self.assertNotIn("ENV-011", ids)
+
+    def test_fires_on_false_when_in_range(self):
+        env = self._env_with_refs([False], n_evidence=2)
+        ids = scan_rule_ids(env)
+        self.assertIn("ENV-015", ids)
+        self.assertNotIn("ENV-011", ids)
+
+    def test_mixed_true_and_valid_int_fires_only_env015(self):
+        # True is a bool (ENV-015); 0 is a true int in range (silent);
+        # neither should fire ENV-011.
+        env = self._env_with_refs([True, 0], n_evidence=2)
+        ids = scan_rule_ids(env)
+        self.assertIn("ENV-015", ids)
+        self.assertNotIn("ENV-011", ids)
+
+    def test_mixed_true_and_out_of_range_int_partitions_rules(self):
+        # True is a bool (ENV-015); 7 is an out-of-range int (ENV-011).
+        # Each defect is reported exactly once by exactly one rule.
+        env = self._env_with_refs([True, 7], n_evidence=2)
+        found = [(f.rule_id, f.message) for f in scan(env).findings
+                 if f.rule_id in ("ENV-011", "ENV-015")]
+        self.assertEqual(len(found), 2)
+        rule_ids = {rid for rid, _ in found}
+        self.assertEqual(rule_ids, {"ENV-011", "ENV-015"})
+
+    def test_silent_on_plain_int_ref(self):
+        # Positive control: a true int in range fires neither rule.
+        env = self._env_with_refs([1], n_evidence=2)
+        ids = scan_rule_ids(env)
+        self.assertNotIn("ENV-015", ids)
+        self.assertNotIn("ENV-011", ids)
+
+    def test_silent_on_empty_evidence_refs(self):
+        env = self._env_with_refs([], n_evidence=2)
+        ids = scan_rule_ids(env)
+        self.assertNotIn("ENV-015", ids)
+
+    def test_env015_severity_is_medium(self):
+        env = self._env_with_refs([True], n_evidence=2)
+        hits = [f for f in scan(env).findings if f.rule_id == "ENV-015"]
+        self.assertTrue(hits)
+        self.assertEqual(hits[0].severity, Severity.MEDIUM)
+
+
 class ScanDoesNotMutate(unittest.TestCase):
     def test_input_unchanged(self):
         env = healthy()

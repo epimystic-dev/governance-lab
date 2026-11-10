@@ -131,6 +131,16 @@ Enums:
 | `ENV-012` | MEDIUM | `envelope_version` is not a version this validator recognises |
 | `ENV-013` | HIGH | `self_audit.verdict=ok` or `fail` requires `checker_run=true` |
 | `ENV-014` | HIGH | `self_audit.verdict=fail` requires at least one entry in `reasons[]` |
+| `ENV-015` | MEDIUM | finding `evidence_refs` contains a boolean (bool is an int subclass in Python but is not a valid index) |
+
+`ENV-011` and `ENV-015` partition the ways an evidence reference can be bad:
+`ENV-015` fires on booleans (which pass `isinstance(_, int)` because bool is
+an int subclass, and - because `True == 1` and `False == 0` - also pass the
+range check whenever `evidence` has enough items); `ENV-011` fires on any
+other non-integer or out-of-range index. The structural validator excludes
+bool from integer and so catches both at schema time; these cross-field
+rules catch the same values when a lax caller ran `scan()` on a document
+the structural layer did not gate.
 
 Rule bodies live in `envelope/rules.py`; the registry is `envelope.ALL_RULES`.
 
@@ -139,7 +149,7 @@ Rule bodies live in `envelope/rules.py`; the registry is `envelope.ALL_RULES`.
 What this does:
 
 - Validates envelope shape against the shipped JSON Schema 2020-12 document.
-- Flags fourteen named cross-field inconsistencies by rule id.
+- Flags fifteen named cross-field inconsistencies by rule id.
 - Prints an ASCII-safe text report (non-ASCII rendered as `<U+XXXX>`) or a JSON report.
 
 What this does not do:
