@@ -133,6 +133,14 @@ class DisableFlag(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertNotIn("TL-001", out)
 
+    def test_unknown_rule_id_rc2(self):
+        d, p = write_temp(healthy())
+        for rule_id in ("TL-999", "tl-001", "TL-001,TL-002", ""):
+            rc, out, err = run_cli([p, "--disable", "TL-001", "--disable", rule_id])
+            self.assertEqual(rc, 2, rule_id)
+            self.assertEqual(out, "", rule_id)
+            self.assertIn("unknown rule id", err, rule_id)
+
 
 class PrintTaxonomy(unittest.TestCase):
     def test_print_taxonomy_rc0(self):

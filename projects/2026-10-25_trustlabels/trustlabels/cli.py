@@ -6,7 +6,7 @@ Conforms to the lab's CLI contract:
 - ``--version``                     returns 0
 - An unknown flag                   returns 2
 - Results on stdout, diagnostics on stderr
-- Return codes: 0 clean; 1 non-blocking (LOW/MEDIUM) findings;
+- Return codes: 0 clean; 1 non-blocking (MEDIUM) findings;
   2 HIGH findings or structural failure or unreadable input
 """
 
@@ -43,6 +43,13 @@ def main(
         if isinstance(code, int):
             return code
         return 2
+
+    known_ids = {r.id for r in ALL_RULES}
+    for rule_id in args.disable:
+        if rule_id not in known_ids:
+            stderr.write(f"trustlabels: unknown rule id {rule_id!r} for "
+                         "--disable; run `trustlabels --print-rules`\n")
+            return 2
 
     if args.print_rules:
         return _print_rules(stdout)
@@ -95,27 +102,31 @@ def _check(args, stdout: TextIO, stderr: TextIO) -> int:
         stderr.write(f"trustlabels: cannot read {path!r}\n")
         return 2
 
+    structural_errors = []
+    findings = []
     try:
         doc = load(path)
+    except ValidationError as e:
+        # An object repeats a key: there is no single document to scan.
+        structural_errors = list(e.errors)
     except json.JSONDecodeError as e:
         stderr.write(f"trustlabels: {path} is not valid JSON "
                      f"({e.msg} at line {e.lineno} col {e.colno})\n")
         return 2
-    except (UnicodeDecodeError, OSError) as e:
-        # Binary or non-UTF-8 input is unreadable input: exit 2 with a message, never a traceback.
+    except (OSError, ValueError, RecursionError) as e:
+        # Binary or non-UTF-8 bytes, a number with too many digits and too deep nesting are
+        # unreadable input: exit 2 with a message, never a traceback.
         stderr.write(f"trustlabels: cannot read {path!r} as UTF-8 JSON ({e.__class__.__name__})\n")
         return 2
-
-    structural_errors = []
-    try:
-        validate(doc)
-    except ValidationError as e:
-        structural_errors = list(e.errors)
-
-    result = scan(doc)
+    else:
+        try:
+            validate(doc)
+        except ValidationError as e:
+            structural_errors = list(e.errors)
+        findings = scan(doc).findings
 
     filtered = []
-    for f in result.findings:
+    for f in findings:
         if f.rule_id in disabled:
             continue
         if f.severity == Severity.INFO and not include_info:

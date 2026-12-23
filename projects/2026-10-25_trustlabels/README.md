@@ -2,9 +2,10 @@
 
 **Trust-label taxonomy and transition-matrix linter** for the provenance of content
 entering an AI agent's reasoning context. One file; a nine-label taxonomy; a seven-edge
-promotion matrix; fourteen rules under `TL-NNN` that refuse the real injection paths - a
-quarantined entry grounding an action, an untrusted entry grounding an action, a promotion
-recorded without a gate, a declared promotion the taxonomy does not permit.
+promotion matrix; seventeen rules under `TL-NNN` that refuse the real injection paths - a
+quarantined entry grounding an action, an untrusted or unlabelled entry grounding an action,
+a promotion recorded without a gate or approved by the maker itself, a declared promotion
+the taxonomy does not permit.
 
 ## The problem it solves
 
@@ -35,7 +36,7 @@ Flags:
 - `--json` emit a JSON report on stdout
 - `--strict` any finding returns a non-zero rc (default already does this)
 - `--include-info` include INFO-severity findings
-- `--disable RULE` suppress a rule id (repeatable)
+- `--disable RULE` suppress a rule id (repeatable); an unknown rule id is a usage error, rc 2
 - `--print-rules` print the rule registry and exit
 - `--print-taxonomy` print the labels and transition matrix and exit
 - `--help` / `--version`
@@ -43,8 +44,12 @@ Flags:
 Return codes:
 
 - `0` clean
-- `1` LOW or MEDIUM findings
-- `2` any HIGH finding, structural failure, or unreadable input
+- `1` MEDIUM findings only
+- `2` any HIGH finding, structural failure, unreadable input, or usage error
+
+Input is unreadable when it is not UTF-8 JSON, when it is nested too deeply to parse, or when
+it holds a whole number with more digits than Python converts. A UTF-8 byte order mark at the
+start of the file is accepted.
 
 ## Library use
 
@@ -81,7 +86,7 @@ The public API:
 | `validate(bundle)` | structural check |
 | `scan(bundle)` | rules check |
 | `check(bundle)` | both |
-| `load(path_or_text)` | parse a path or an inline JSON string |
+| `load(path_or_text)` | parse a path or an inline JSON string; raises `ValidationError` if an object repeats a key |
 
 ## The bundle shape
 
@@ -105,7 +110,15 @@ entry declares one piece of content that entered the agent's reasoning context:
 }
 ```
 
-Only `id` and `trust_label` are structurally required; the rules check the other fields.
+Only `id` and `trust_label` are structurally required. These are structural errors (rc 2):
+
+- `id` is absent, null, or not a string or an integer.
+- `trust_label` is absent, null, not a string, or blank.
+- `source_ref`, `entered_at`, `promoted_to`, `promoted_by` or `promotion_gate` is present and
+  is neither a string nor null.
+- Any object in the file repeats a key. Readers disagree on which of the two values counts.
+
+The rules check the rest.
 
 ## The taxonomy
 
@@ -142,23 +155,26 @@ Any pair outside this matrix is flagged `TL-003`.
 | id | severity | title |
 |---|---|---|
 | `TL-001` | HIGH | quarantined entry used as grounds for action without a complete and valid promotion |
-| `TL-002` | HIGH | promotion recorded without a gate (`promoted_by` or `promotion_gate` missing) |
+| `TL-002` | HIGH | promotion recorded without a gate (`promoted_by` or `promotion_gate` names nothing) |
 | `TL-003` | HIGH | promotion target unreachable from current label |
 | `TL-004` | MEDIUM | promotion target is not a known label |
 | `TL-005` | MEDIUM | `trust_label` is not a known label |
 | `TL-006` | MEDIUM | `entered_at` is not RFC3339-shaped |
 | `TL-007` | HIGH | `trusted:system` entry has an external `source_ref` |
-| `TL-008` | LOW | `grounds_for_action` is not explicitly set |
-| `TL-009` | HIGH | untrusted entry used as grounds for action without a complete and valid promotion |
+| `TL-008` | MEDIUM | `grounds_for_action` is not explicitly set |
+| `TL-009` | HIGH | untrusted entry, or entry with an unknown label, used as grounds for action without a complete and valid promotion |
 | `TL-010` | HIGH | `promotion_gate` is not valid for this transition |
-| `TL-011` | LOW | duplicate entry `id` in bundle |
-| `TL-012` | MEDIUM | observed or quarantined entry has no `source_ref` |
+| `TL-011` | MEDIUM | duplicate entry `id` in bundle |
+| `TL-012` | MEDIUM | observed or quarantined entry has no `source_ref` that names a source |
 | `TL-013` | HIGH | promotion target is still a hazard level (staged mid-chain promotion used as grounds) |
 | `TL-014` | HIGH | `grounds_for_action` is set but is not a JSON boolean |
+| `TL-015` | HIGH | promotion approved by the maker itself (`promoted_by` is a self role) |
+| `TL-016` | MEDIUM | hidden character in `id`, `trust_label`, `source_ref`, `promoted_to`, `promoted_by` or `promotion_gate` |
+| `TL-017` | MEDIUM | `trusted:system` entry has a `source_ref` whose scheme is not a known one |
 
-A "complete and valid promotion" for `TL-001` / `TL-009` means all three of `promoted_to`,
-`promoted_by`, and `promotion_gate` are present, the current-label-to-target transition
-is in the taxonomy's matrix, and the gate is accepted for that transition. A bare
+A "complete and valid promotion" for `TL-001` / `TL-009` means that the
+current-label-to-target transition is in the taxonomy's matrix, the gate is accepted for
+that transition, and `promoted_by` names somebody other than the maker. A bare
 `promoted_to` string with no `promoted_by` or `promotion_gate` is a self-awarded
 promotion that `TL-002` reports structurally; `TL-001` / `TL-009` still fire so the
 semantic signal (quarantined / untrusted content used as grounds) is not lost under the
@@ -180,6 +196,36 @@ non-boolean value for `grounds_for_action` fires HIGH. `TL-008` (field absent) a
 `TL-014` (field present but wrong-type) partition the ways the field can be
 non-declarative and never fire together.
 
+An entry whose label is not one of the nine is handled as untrusted: `TL-005` records the
+label, and `TL-009` fires when the entry is used as grounds. No promotion starts from an
+unknown label, so none can clear it.
+
+### What counts as a name
+
+`TL-001`, `TL-002`, `TL-009`, `TL-010`, `TL-012` and `TL-015` first remove hidden characters
+and outer whitespace from a value and ignore its case to decide whether it names anything.
+Labels and gates must still match the taxonomy exactly.
+
+- Nothing is named by an empty value or by one of these words: `none`, `null`, `n/a`, `na`,
+  `-`, `tbd`, `?`, `unknown`.
+- The maker itself is named by `maker`, `self`, `author`, `worker`, `same`, `me`.
+
+Hidden characters are the default-ignorable code points of Unicode 17 plus the blank braille
+pattern U+2800, from a fixed table in `trustlabels/textnorm.py`, so the verdict does not
+depend on the Python version.
+
+### Where a source points
+
+`TL-007` and `TL-017` read `source_ref` much as a URL parser does: hidden characters, tabs and
+line breaks are dropped, a backslash counts as a slash, and case is ignored.
+
+- External: a reference that starts with `//` or `\\`, a `file:` URL that names another host,
+  and the schemes `http`, `https`, `ftp`, `ftps`, `sftp`, `ssh`, `ws`, `wss`, `git`, `s3`,
+  `gs`, `smb`, `nfs`, also as one part of a joined scheme such as `git+https`.
+- Local: a path, any other `file:` URL, the schemes `pkg`, `builtin`, `buffer`, and any other
+  scheme that no `//` follows, such as `sha256:...`.
+- Unknown: every other scheme followed by `//`, such as `config://...` (`TL-017`).
+
 Rule bodies live in `trustlabels/rules.py`; the registry is `trustlabels.ALL_RULES`.
 
 ## Honest scope
@@ -187,8 +233,8 @@ Rule bodies live in `trustlabels/rules.py`; the registry is `trustlabels.ALL_RUL
 What this does:
 
 - Validates bundle shape (list of entries or object with `entries`, each entry has `id`
-  and `trust_label`).
-- Flags fourteen named cross-field inconsistencies by rule id.
+  and `trust_label`, text fields hold text, no object repeats a key).
+- Flags seventeen named cross-field inconsistencies by rule id.
 - Prints an ASCII-safe text report (non-ASCII rendered as `<U+XXXX>`) or a JSON report.
 
 What this does not do:
@@ -200,16 +246,40 @@ What this does not do:
   or an attested-provenance layer if signatures matter.
 - Does not translate findings into enforcement actions. That belongs to a policy
   engine; this project is the shape and the discipline it enforces, not the gate.
+- Does not check who an approver is. The name lists match whole values only, so
+  `maker-agent-7` is accepted in `promoted_by`.
+- Does not recognise a bare host name: `evil.example/x` is read as a local path.
 - Does not certify safety, honesty, or alignment of the system that produced the
   bundle. A clean run is **origin-valid, content-unverified**, never **verified-safe**.
 
 False-positive modes:
 
 - `TL-006` uses a pragmatic RFC3339 shape (regex, not calendar); exotic-but-valid
-  timestamps may fire.
+  timestamps may fire. Lower-case `t` and `z`, which RFC 3339 permits, fire too: common
+  date parsers reject them.
 - `TL-012` fires on observed and quarantined entries with no `source_ref`; a caller
   who legitimately cannot name a source (e.g. an in-memory buffer) should either
   switch to an untrusted label or write a stable identifier (`buffer://...`).
+- `TL-016` fires on characters that are legitimate in some text: the joiners U+200C and
+  U+200D occur in Persian and in emoji, and U+FE0F in emoji.
+- `TL-017` fires on a scheme of the host's own that the linter does not know.
+
+## Changes in 0.2.0
+
+Bundles that passed 0.1.0 can fail now.
+
+- A null, blank or non-string `trust_label`, a null, boolean, fractional, list or object `id`,
+  and a non-string source, time or promotion field are structural errors.
+- An entry with an unknown label that is used as grounds is refused (`TL-009`).
+- `promoted_by` and `promotion_gate` must name something, and `promoted_by` must not be the
+  maker (`TL-001`, `TL-002`, `TL-009`, new `TL-015`).
+- `TL-007` covers the network schemes listed above and disguised addresses, not only
+  `http://` and `https://`. New: `TL-016` for hidden characters, `TL-017` for unknown schemes.
+- `TL-006` rejects a trailing line break and digits of other scripts. `TL-012` rejects a
+  source such as `none`.
+- `TL-008` and `TL-011` are MEDIUM instead of LOW. The return code stays 1.
+- A repeated JSON key, deep nesting and a very long number give rc 2, and a byte order mark
+  is accepted. An unknown rule id for `--disable` gives rc 2.
 
 ## How it is made
 

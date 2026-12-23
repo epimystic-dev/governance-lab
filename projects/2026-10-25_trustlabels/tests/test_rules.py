@@ -550,7 +550,7 @@ class TL014_GroundsForActionNotBoolean(unittest.TestCase):
         self.assertNotIn("TL-014", scan_rule_ids_for_entry(e))
 
     def test_quiet_when_field_missing(self):
-        # TL-008 covers the missing-field case at LOW. TL-014 must not
+        # TL-008 covers the missing-field case at MEDIUM. TL-014 must not
         # double-fire there; the two rules partition the ways the field
         # can be non-declarative.
         e = mutate_entry()
