@@ -7,6 +7,9 @@ there is no implicit magic: ``type``, ``required``, ``properties``,
 ``minItems``, ``minimum``, ``pattern``, ``items`` (schema form),
 ``$id``, ``$schema``, ``title``, ``description``.
 
+``pattern`` is evaluated with ASCII character classes, and ``$`` matches
+only at the end of the string.
+
 The validator reports every structural fault at once rather than
 stopping on the first - a reviewer sees the full defect surface in
 one pass.
@@ -139,11 +142,22 @@ def _validate_string(
         )
 
     pattern = schema.get("pattern")
-    if pattern is not None and not re.search(pattern, value):
+    if pattern is not None and not _pattern_matches(pattern, value):
         errors.append(
             (pointer or "/",
              f"string does not match pattern {pattern!r}")
         )
+
+
+def _pattern_matches(pattern: str, value: str) -> bool:
+    # In Python a final "$" also matches before a trailing newline. An
+    # even number of backslashes in front of it leaves it unescaped.
+    if pattern.endswith("$"):
+        body = pattern[:-1]
+        backslashes = len(body) - len(body.rstrip("\\"))
+        if backslashes % 2 == 0:
+            pattern = body + r"\Z"
+    return re.search(pattern, value, re.ASCII) is not None
 
 
 def _validate_integer(

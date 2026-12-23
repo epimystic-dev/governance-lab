@@ -14,7 +14,8 @@ Public surface:
 - ``validate(envelope)``                 structural check, raises ValidationError on fail
 - ``scan(envelope)``                     cross-field discipline check, returns ScanResult
 - ``check(envelope)``                    convenience: run both; return ScanResult or raise
-- ``load(path_or_text)``                 convenience loader
+- ``load(path_or_text)``                 convenience loader; raises ValidationError on
+                                       a repeated JSON key
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ from .rules import ALL_RULES, scan
 from .io_utils import load
 
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 def check(envelope):

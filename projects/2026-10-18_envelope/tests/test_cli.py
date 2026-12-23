@@ -65,6 +65,51 @@ class DisableFlag(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertNotIn("ENV-009", out)
 
+    def test_unknown_rule_id_rc_two(self):
+        _, p = write_temp(healthy())
+        rc, out, err = run_cli([p, "--disable", "ENV-999"])
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(out, "")
+        self.assertIn("ENV-999", err)
+
+
+class InfoFindingsAndStrict(unittest.TestCase):
+    """An ok envelope with a HIGH finding carries only ENV-020 (INFO)."""
+
+    def setUp(self):
+        env = healthy()
+        env["findings"] = [{"id": "F-1", "severity": "HIGH", "message": "m"}]
+        _, self.path = write_temp(env)
+
+    def _report(self, *flags):
+        rc, out, _ = run_cli([self.path, "--json", *flags])
+        report = json.loads(out)
+        ids = [f["rule_id"] for f in report["findings"]]
+        return rc, report["verdict"], ids
+
+    def test_default_hides_it(self):
+        self.assertEqual(self._report(), (0, "healthy", []))
+
+    def test_include_info_shows_it_and_stays_clean(self):
+        self.assertEqual(self._report("--include-info"),
+                         (0, "healthy", ["ENV-020"]))
+
+    def test_strict_shows_and_counts_it(self):
+        self.assertEqual(self._report("--strict"),
+                         (1, "needs-attention", ["ENV-020"]))
+
+    def test_strict_with_rule_disabled_is_clean(self):
+        self.assertEqual(self._report("--strict", "--disable", "ENV-020"),
+                         (0, "healthy", []))
+
+    def test_text_verdict_agrees_with_exit_code(self):
+        rc, out, _ = run_cli([self.path, "--include-info"])
+        self.assertEqual(rc, 0)
+        self.assertIn("verdict: healthy", out)
+        rc, out, _ = run_cli([self.path, "--strict"])
+        self.assertEqual(rc, 1)
+        self.assertIn("verdict: needs-attention", out)
+
 
 class StructuralFailureReturnsTwo(unittest.TestCase):
     def test_bad_shape_rc_two(self):

@@ -77,6 +77,14 @@ class StructuralEnumAndType(unittest.TestCase):
         env = mutate(envelope_version="v1")
         self.assertRaises(ValidationError, validate, env)
 
+    def test_envelope_version_trailing_newline(self):
+        env = mutate(envelope_version="0.1.0\n")
+        self.assertRaises(ValidationError, validate, env)
+
+    def test_envelope_version_non_ascii_digits(self):
+        env = mutate(envelope_version="0.1." + chr(0x0660))
+        self.assertRaises(ValidationError, validate, env)
+
     def test_scope_empty_in(self):
         env = healthy()
         env["scope"]["in"] = []

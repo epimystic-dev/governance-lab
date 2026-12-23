@@ -6,8 +6,9 @@ Conforms to the lab's CLI contract:
 - ``--version``                  returns 0
 - An unknown flag                returns 2
 - Results on stdout, diagnostics on stderr
-- Return codes: 0 clean; 1 non-blocking (LOW/MEDIUM) findings;
-  2 HIGH findings or structural failure or unreadable input
+- Return codes: 0 clean; 1 non-blocking (LOW/MEDIUM) findings, or an
+  INFO finding under ``--strict``; 2 HIGH findings or structural failure
+  or unreadable input or an unknown rule id
 """
 
 from __future__ import annotations
@@ -45,6 +46,13 @@ def main(
             return code
         return 2
 
+    known = {r.id for r in ALL_RULES}
+    unknown = [r for r in args.disable if r not in known]
+    if unknown:
+        stderr.write("envelope: unknown rule id in --disable: "
+                     f"{ascii_safe(', '.join(unknown))}\n")
+        return 2
+
     if args.print_rules:
         return _print_rules(stdout)
     if args.print_schema:
@@ -72,7 +80,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true",
                    help="Emit a JSON report on stdout.")
     p.add_argument("--strict", action="store_true",
-                   help="Any finding returns rc >= 1 (default behavior).")
+                   help="Report INFO findings too, and let them "
+                        "return rc 1.")
     p.add_argument("--include-info", action="store_true",
                    help="Include INFO-severity findings in report.")
     p.add_argument("--disable", action="append", default=[],
@@ -88,27 +97,34 @@ def _parser() -> argparse.ArgumentParser:
 def _check(args, stdout: TextIO, stderr: TextIO) -> int:
     path = args.path
     as_json = args.json
-    include_info = args.include_info
+    strict = args.strict
+    include_info = args.include_info or strict
     disabled = set(args.disable or [])
 
     if not os.path.isfile(path):
         stderr.write(f"envelope: cannot read {path!r}\n")
         return 2
 
+    structural_errors = []
+    result = None
     try:
         env_doc = load(path)
+    except ValidationError as e:
+        structural_errors = list(e.errors)
     except json.JSONDecodeError as e:
         stderr.write(f"envelope: {path} is not valid JSON ({e.msg} "
                      f"at line {e.lineno} col {e.colno})\n")
         return 2
-
-    structural_errors = []
-    try:
-        validate(env_doc)
-    except ValidationError as e:
-        structural_errors = list(e.errors)
-
-    result = scan(env_doc) if isinstance(env_doc, dict) else None
+    except (OSError, ValueError, RecursionError) as e:
+        stderr.write(f"envelope: cannot read {path!r} as UTF-8 JSON "
+                     f"({ascii_safe(e)})\n")
+        return 2
+    else:
+        try:
+            validate(env_doc)
+        except ValidationError as e:
+            structural_errors = list(e.errors)
+        result = scan(env_doc)
 
     filtered = []
     if result is not None:
@@ -128,18 +144,20 @@ def _check(args, stdout: TextIO, stderr: TextIO) -> int:
                 for ptr, msg in structural_errors
             ],
             "findings": [f.to_dict() for f in filtered],
-            "verdict": _verdict_name(filtered, structural_errors),
+            "verdict": _verdict_name(filtered, structural_errors, strict),
         }
         stdout.write(json.dumps(report, indent=2, sort_keys=True) + "\n")
     else:
         _write_text_report(
-            path, structural_errors, filtered, stdout)
+            path, structural_errors, filtered, strict, stdout)
 
     if structural_errors:
         return 2
     if any(f.severity == Severity.HIGH for f in filtered):
         return 2
-    if filtered:
+    if any(f.severity != Severity.INFO for f in filtered):
+        return 1
+    if strict and filtered:
         return 1
     return 0
 
@@ -158,7 +176,7 @@ def _print_schema(stdout: TextIO) -> int:
     return 0
 
 
-def _verdict_name(findings, structural_errors) -> str:
+def _verdict_name(findings, structural_errors, strict) -> str:
     if structural_errors:
         return Verdict.UNHEALTHY.value
     hi = any(f.severity == Severity.HIGH for f in findings)
@@ -166,7 +184,7 @@ def _verdict_name(findings, structural_errors) -> str:
     low = any(f.severity == Severity.LOW for f in findings)
     if hi:
         return Verdict.UNHEALTHY.value
-    if med or low:
+    if med or low or (strict and findings):
         return Verdict.NEEDS_ATTENTION.value
     return Verdict.HEALTHY.value
 
@@ -175,6 +193,7 @@ def _write_text_report(
     path: str,
     structural_errors,
     findings,
+    strict: bool,
     stdout: TextIO,
 ) -> None:
     stdout.write(f"envelope {__version__}\n")
@@ -185,9 +204,9 @@ def _write_text_report(
             f"structural errors: {len(structural_errors)}\n"
         )
         for ptr, msg in structural_errors:
-            stdout.write(
-                f"  {ascii_safe(ptr)}: {ascii_safe(msg)}\n"
-            )
+            # A repeated key is reported without a pointer.
+            where = f"{ascii_safe(ptr)}: " if ptr else ""
+            stdout.write(f"  {where}{ascii_safe(msg)}\n")
     else:
         stdout.write("structural errors: 0\n")
 
@@ -199,5 +218,5 @@ def _write_text_report(
             f"{where}: {ascii_safe(f.message)}\n"
         )
 
-    verdict = _verdict_name(findings, structural_errors)
+    verdict = _verdict_name(findings, structural_errors, strict)
     stdout.write(f"verdict: {verdict}\n")

@@ -11,7 +11,7 @@ import json
 import os
 import unittest
 
-from envelope import ValidationError, scan, validate
+from envelope import SCHEMA, ValidationError, scan, validate
 
 
 PROJECT_ROOT = os.path.abspath(
@@ -24,6 +24,15 @@ SCHEMA_DIR = os.path.join(PROJECT_ROOT, "schema")
 def _load(name):
     with open(os.path.join(EXAMPLES, name), "r", encoding="utf-8") as f:
         return json.load(f)
+
+
+def _without_descriptions(node):
+    if isinstance(node, dict):
+        return {k: _without_descriptions(v) for k, v in node.items()
+                if k != "description"}
+    if isinstance(node, list):
+        return [_without_descriptions(v) for v in node]
+    return node
 
 
 class HealthyExampleIsClean(unittest.TestCase):
@@ -63,11 +72,8 @@ class SchemaFileMatchesInMemorySchema(unittest.TestCase):
         self.assertTrue(os.path.isfile(path), path)
         with open(path, "r", encoding="utf-8") as f:
             doc = json.load(f)
-        self.assertEqual(doc["title"], "Worker Output Envelope")
-        for req in ("envelope_version", "task_id", "status",
-                    "scope", "findings", "evidence",
-                    "reasoning_tag", "self_audit", "timestamp"):
-            self.assertIn(req, doc["required"])
+        self.assertEqual(_without_descriptions(doc),
+                         _without_descriptions(SCHEMA))
 
 
 if __name__ == "__main__":  # pragma: no cover

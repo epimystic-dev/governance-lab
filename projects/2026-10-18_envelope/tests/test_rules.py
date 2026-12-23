@@ -473,6 +473,142 @@ class ENV015_EvidenceRefsBoolean(unittest.TestCase):
         self.assertEqual(hits[0].severity, Severity.MEDIUM)
 
 
+class ENV009_TimestampWholeAsciiMatch(unittest.TestCase):
+    def test_fires_on_trailing_newline(self):
+        env = mutate(timestamp="2026-10-18T09:30:00Z\n")
+        self.assertEqual(scan_rule_ids(env), ("ENV-009",))
+
+    def test_fires_on_non_ascii_digits(self):
+        env = mutate(timestamp="2026-10-18T09:30:0" + chr(0x0660) + "Z")
+        self.assertEqual(scan_rule_ids(env), ("ENV-009",))
+
+
+class CheckerDisagreesOrIsTheMaker(unittest.TestCase):
+    """One change to the healthy envelope, exactly the expected ids."""
+
+    def _ids(self, **audit):
+        env = healthy()
+        env["self_audit"].update(audit)
+        return scan_rule_ids(env)
+
+    def test_env016_ok_with_verdict_fail(self):
+        self.assertEqual(self._ids(verdict="fail", reasons=["rejected"]),
+                         ("ENV-016",))
+
+    def test_env016_silent_on_partial(self):
+        env = mutate(status="partial")
+        env["self_audit"].update(verdict="fail", reasons=["rejected"])
+        self.assertEqual(scan_rule_ids(env), ())
+
+    def test_env017_ok_with_verdict_unknown(self):
+        self.assertEqual(self._ids(verdict="unknown"), ("ENV-017",))
+
+    def test_env017_silent_when_checker_did_not_run(self):
+        self.assertEqual(self._ids(verdict="unknown", checker_run=False),
+                         ("ENV-001",))
+
+    def test_env018_self_roles(self):
+        for role in ("maker", "self", "same", "author", "worker", "me",
+                     " MAKER ", "ma" + chr(0x200B) + "ker"):
+            with self.subTest(role=ascii(role)):
+                self.assertEqual(self._ids(checker_role=role), ("ENV-018",))
+
+    def test_env018_silent_when_checker_did_not_run(self):
+        env = mutate(status="partial")
+        env["self_audit"].update(checker_run=False, verdict="unknown",
+                                 checker_role="maker")
+        self.assertEqual(scan_rule_ids(env), ())
+
+    def test_env010_roles_that_name_nobody(self):
+        for role in ("none", "N/A", "-", "tbd", "?", "unknown",
+                     chr(0x200B), chr(0x3164)):
+            with self.subTest(role=ascii(role)):
+                self.assertEqual(self._ids(checker_role=role), ("ENV-010",))
+
+    def test_whole_values_only(self):
+        self.assertEqual(self._ids(checker_role="author-relations"), ())
+
+
+class ENV019_WrongJsonType(unittest.TestCase):
+    def _hits(self, env):
+        return [f.where for f in scan(env).findings if f.rule_id == "ENV-019"]
+
+    def test_checker_run_must_be_a_boolean(self):
+        for value in ("false", "true", 1, 0, None, []):
+            with self.subTest(value=value):
+                env = healthy()
+                env["self_audit"]["checker_run"] = value
+                self.assertEqual(self._hits(env), ["self_audit/checker_run"])
+                self.assertIn("ENV-001", scan_rule_ids(env))
+                self.assertEqual(scan(env).verdict, Verdict.UNHEALTHY)
+
+    def test_every_root_field(self):
+        for key in ("envelope_version", "status", "reasoning_tag",
+                    "timestamp", "scope", "self_audit", "findings",
+                    "evidence"):
+            for value in (None, 1, True):
+                with self.subTest(key=key, value=value):
+                    self.assertEqual(self._hits(mutate(**{key: value})), [key])
+
+    def test_unhashable_values_do_not_crash(self):
+        for key in ("envelope_version", "status", "reasoning_tag"):
+            for value in ([], {}):
+                with self.subTest(key=key, value=value):
+                    self.assertEqual(scan_rule_ids(mutate(**{key: value})),
+                                     ("ENV-019",))
+
+    def test_every_nested_field(self):
+        for parent, key in (("scope", "in"), ("scope", "out"),
+                            ("self_audit", "checker_role"),
+                            ("self_audit", "verdict"),
+                            ("self_audit", "reasons")):
+            for value in (None, 0, {}):
+                with self.subTest(key=key, value=value):
+                    env = healthy()
+                    env[parent][key] = value
+                    self.assertEqual(self._hits(env), [f"{parent}/{key}"])
+
+    def test_finding_items_and_fields(self):
+        env = mutate(findings=["x", {"severity": ["HIGH"]},
+                               {"severity": "LOW", "evidence_refs": 0}])
+        self.assertEqual(self._hits(env), ["findings/0", "findings/1/severity",
+                                           "findings/2/evidence_refs"])
+
+    def test_missing_and_additional_fields_are_left_to_validate(self):
+        env = mutate(host_note=5)
+        del env["timestamp"]
+        del env["self_audit"]["reasons"]
+        self.assertEqual(scan_rule_ids(env), ())
+
+    def test_document_that_is_not_an_object(self):
+        for doc in (None, [], ["a"], "ok", 7, True):
+            with self.subTest(doc=doc):
+                result = scan(doc)
+                self.assertEqual([(f.rule_id, f.where)
+                                  for f in result.findings],
+                                 [("ENV-019", "/")])
+                self.assertEqual(result.verdict, Verdict.UNHEALTHY)
+
+
+class ENV020_OkWithSeriousFinding(unittest.TestCase):
+    def _env(self, severity, status="ok"):
+        return mutate(status=status, findings=[
+            {"id": "F-1", "severity": severity, "message": "m"}])
+
+    def test_fires_as_info_and_keeps_the_verdict(self):
+        for severity in ("HIGH", "MEDIUM"):
+            with self.subTest(severity=severity):
+                result = scan(self._env(severity))
+                self.assertEqual([(f.rule_id, f.severity)
+                                  for f in result.findings],
+                                 [("ENV-020", Severity.INFO)])
+                self.assertEqual(result.verdict, Verdict.HEALTHY)
+
+    def test_silent_on_low_finding_or_other_status(self):
+        self.assertEqual(scan_rule_ids(self._env("LOW")), ())
+        self.assertEqual(scan_rule_ids(self._env("HIGH", "partial")), ())
+
+
 class ScanDoesNotMutate(unittest.TestCase):
     def test_input_unchanged(self):
         env = healthy()
