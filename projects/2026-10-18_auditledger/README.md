@@ -2,8 +2,10 @@
 
 **Append-only, hash-chained JSONL ledger** with `append`, `verify`, `digest`, and
 `head`. One file; every row commits to the previous one via SHA-256 over a
-canonical serialisation, so a reviewer can localise any tamper, reorder, deletion,
-or insertion to the exact sequence number where it happened.
+canonical serialisation. `verify` localises an edit, a reorder, an insertion, or a
+deletion that is followed by later rows to the exact sequence number. Removing the
+newest rows leaves a shorter but valid chain; pass an [anchor](#anchors) to detect
+that.
 
 ## The problem it solves
 
@@ -38,18 +40,48 @@ Verify return codes:
 
 - `0` clean
 - `1` MEDIUM / LOW defects (shape only; chain still verifies cryptographically)
-- `2` any HIGH defect (chain broken, missing field, bad JSON, missing file)
+- `2` any HIGH defect (chain broken, missing field, bad JSON, bad UTF-8, anchor not
+  met), missing or unreadable file, unknown rule id, malformed anchor
 
 Append / init return codes:
 
 - `0` success
-- `2` caller error (invalid JSON payload, bad timestamp, ledger already exists)
+- `2` nothing was written: caller error (invalid JSON payload, repeated key in the
+  payload, bad timestamp, ledger already exists), or `append` found no ledger or a
+  damaged one
+
+`digest` and `head` return `0`, or `2` for a missing file or a damaged last row.
 
 Flags:
 
-- `verify`: `--json`, `--disable AL-NNN`, `--include-info`
+- `verify`: `--json`, `--disable AL-NNN`, `--include-info`, `--expect-entries N`,
+  `--expect-head HEX`
 - `append`: `--kind`, `--payload JSON | --payload-file PATH`, `--ts`, `--json`
 - global: `--version`, `--help`, `--print-rules`
+
+`append` never creates a ledger; run `init` once. It refuses, and leaves the file as
+it is, when the file does not end in a newline or when the last row is damaged: not a
+complete row, a repeated key, a bad `seq` or `hash`, or a hash that does not match the
+content. It does not check the earlier rows; `verify` does.
+
+## Anchors
+
+A hash chain cannot show that its end is missing: a ledger without its newest rows, or
+an emptied one, is still a valid chain. The remedy is an anchor: `entries_checked` and
+`head_hash` from a healthy `verify --json`, stored where the writer of the ledger
+cannot change them, for example in a CI artifact, a ticket or on another machine. A
+later run passes them back:
+
+```
+python -m auditledger verify examples/healthy_ledger.jsonl --expect-entries 3 \
+     --expect-head f3b349562633d8018b3073b978f0a1c93e919d7942ad6e4f99cf7b513485d3a9
+```
+
+A ledger that has grown since still passes against an old anchor. `AL-013` fires when
+the ledger has fewer than N clean rows, or when the hash is not that of row N. Clean
+rows are the rows before the first HIGH finding. Either flag works alone:
+`--expect-entries` alone notices missing rows but not a rebuilt chain of the same
+length; `--expect-head` alone accepts the hash on any clean row.
 
 ## Library use
 
@@ -69,7 +101,14 @@ print(result.verdict)                # Verdict.HEALTHY
 print(result.head_hash)              # the HEAD digest
 
 print(L.digest())                    # HEAD hash directly
+
+# Later, against an anchor that was stored elsewhere:
+L.verify(expect_entries=result.entries_checked, expect_head=result.head_hash)
 ```
+
+`append` returns the payload as it reads back from the file: dictionary keys are
+strings and tuples are lists. `head` and `digest` return `None` only for an existing
+ledger without rows; a missing file raises `LedgerError`.
 
 The public API:
 
@@ -102,7 +141,20 @@ Every row is one JSON object per line, UTF-8, with fixed fields:
 | `hash` | string | hex SHA-256 of canonical({seq, ts, kind, payload, prev}) |
 
 The canonical encoding is Python stdlib `json.dumps` with `sort_keys=True`,
-`separators=(",", ":")`, `ensure_ascii=False`, `allow_nan=False`.
+`separators=(",", ":")`, `ensure_ascii=False`, `allow_nan=False`, encoded as UTF-8.
+The line in the file is the canonical encoding of the whole row plus a newline. For a
+verifier in another language:
+
+- keys are sorted by Unicode code point;
+- integers are written in full, however large;
+- floats are written as Python's float `repr`: `1.0`, `1e+16`, `1e-07`, `-0.0`;
+- a string with a lone surrogate, NaN and Infinity have no encoding and are refused.
+
+This is not RFC 8785 (JCS), which writes the same numbers as `1`,
+`10000000000000000`, `1e-7` and `0` and sorts keys by UTF-16 code unit. Moving to
+RFC 8785 would change the hashes, so it would be a new format version.
+`tests/vectors/canonical_vectors.json` holds inputs with the expected bytes and
+SHA-256.
 
 ## The verify rules
 
@@ -119,6 +171,15 @@ The canonical encoding is Python stdlib `json.dumps` with `sort_keys=True`,
 | `AL-009` | MEDIUM | `kind` is empty or not a string |
 | `AL-010` | MEDIUM | row has unknown extra top-level fields |
 | `AL-011` | HIGH | `seq` is not a non-negative integer |
+| `AL-012` | HIGH | line is not valid UTF-8 |
+| `AL-013` | HIGH | ledger does not extend the expected anchor |
+| `AL-014` | HIGH | an object in the row repeats a key |
+| `AL-015` | MEDIUM | line is not in canonical form |
+| `AL-016` | MEDIUM | `ts` is earlier than a previous row's |
+| `AL-017` | MEDIUM | blank line, or no newline at the end of the file |
+
+The walk stops at a line that cannot be read as a row (`AL-001`, `AL-002`, `AL-003`,
+`AL-012`); later lines are not checked. `AL-013` fires only when an anchor is passed.
 
 ## Honest scope
 
@@ -128,6 +189,8 @@ What this does:
   content and the previous row's hash.
 - Verifies the chain in one pass and reports every documented defect by rule id,
   localised to the sequence number and the line number.
+- Compares the ledger with an anchor you kept, so that missing newest rows and a
+  rebuilt chain are found.
 - Prints an ASCII-safe text report (non-ASCII rendered as `<U+XXXX>`) or a JSON
   report.
 
@@ -135,25 +198,53 @@ What this does not do:
 
 - Does not sign rows. SHA-256 alone catches *tampering by someone who could not
   rewrite the whole chain*; an attacker with write access to the ledger file can
-  always rebuild the chain from any seq onwards. If you need signing, chain this
-  to an HMAC or an asymmetric signature; this is the primitive, not the protocol.
+  always rebuild the chain from any seq onwards, or cut off its end. Only an anchor
+  reveals that, and only if the writer cannot reach the anchor. If you need signing,
+  chain this to an HMAC or an asymmetric signature; this is the primitive, not the
+  protocol.
 - Does not synchronise concurrent writers. Open-for-append on POSIX and modern
   Windows is atomic for a single small write; two concurrent processes may
   interleave bytes. If you need concurrent writes, hold a file lock around the
   append or route writes through a single-writer queue.
 - Does not back-fill or anchor to any external beacon (block chain, timestamp
-  authority, witness ledger). Framed as an **audit substrate for agent systems**,
-  never as a new cryptographic primitive.
+  authority, witness ledger); storing an anchor is up to you. Framed as an
+  **audit substrate for agent systems**, never as a new cryptographic primitive.
+- Does not report a carriage return directly before a line feed, because Windows
+  checkouts add it.
+- Does not set its own limit on nesting or on the length of integers. It uses the
+  running Python's, and a line beyond it is `AL-001`. The nesting limit differs
+  between Python versions, from about 1,000 levels upwards.
 - Does not certify safety or correctness of the system that wrote the ledger. A
   clean verify is **origin-valid, content-unverified**, never **verified-safe**.
 
 False-positive modes:
 
 - `AL-007` uses a pragmatic RFC3339 shape (regex, not calendar); exotic-but-
-  valid timestamps may fire.
-- `AL-008` fires on mixed-case or non-lowercase hex; a ledger produced by a
-  caller that writes uppercase hex is still verifiable cryptographically, but
-  this project writes and expects lowercase.
+  valid timestamps may fire. Lower-case `t` and `z` are rejected: RFC 3339
+  permits them, but common parsers do not.
+- `AL-008` fires on mixed-case or non-lowercase hex. A ledger whose hashes were
+  written in uppercase also fires `AL-006`: this project writes and expects
+  lowercase.
+- `AL-015` and `AL-017` fire for a ledger whose content is intact but whose lines
+  were reformatted, for example by an editor or a JSON tool.
+- `AL-016` fires when the host passes event times through `--ts` rather than the
+  time of writing, or when its clock was corrected.
+
+Use `--disable` for a rule that does not suit your ledger.
+
+## Changes in 0.2.0
+
+- New rules `AL-012` to `AL-017`. A ledger that was healthy under 0.1.0 can now get
+  exit code 1 for reformatted lines, blank lines, a missing final newline or a `ts`
+  that goes backwards, and 2 for a repeated key.
+- `verify` accepts an anchor.
+- `append` no longer creates a missing ledger and refuses a damaged one. A script
+  that skipped `init` must call it once.
+- `digest` and `head` fail on a missing file instead of calling it empty.
+- Damaged input gives exit code 2 instead of a crash with 1, and an unknown rule id
+  in `--disable` is an error.
+- The row format and the hashes are unchanged. A row that 0.1.0 wrote from a Python
+  payload with number keys can fail `AL-006` in both versions.
 
 ## How it is made
 

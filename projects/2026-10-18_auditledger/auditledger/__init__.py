@@ -13,9 +13,10 @@ Public surface:
 - ``Entry``                           dataclass for one ledger row
 - ``Ledger``                          the ledger facade (open / append / verify / digest)
 - ``append(path, kind, payload, ...)``
-- ``verify(path)``                    returns ScanResult
-- ``digest(path)``                    returns HEAD hash or None
-- ``head(path)``                      returns the latest Entry or None
+- ``verify(path, expect_head=None, expect_entries=None)``
+                                      returns ScanResult
+- ``digest(path)``                    returns HEAD hash, or None without rows
+- ``head(path)``                      returns the latest Entry, or None without rows
 - ``init(path)``                      create a new empty ledger (no file content)
 - ``canonical_bytes(obj)``            canonical JSON encoding used for hashing
 """
@@ -36,7 +37,7 @@ from .rules import ALL_RULES
 from .ledger import Ledger, append, verify, digest, head, init
 
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 __all__ = [

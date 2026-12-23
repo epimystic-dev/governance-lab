@@ -3,15 +3,16 @@
 Lab CLI contract:
 - ``python -m auditledger init    PATH``
 - ``python -m auditledger append  PATH --kind K --payload JSON | --payload-file F``
-- ``python -m auditledger verify  PATH [--json] [--disable AL-NNN]``
+- ``python -m auditledger verify  PATH [--json] [--disable AL-NNN]
+  [--expect-entries N] [--expect-head HEX]``
 - ``python -m auditledger digest  PATH``
 - ``python -m auditledger head    PATH``
 
 Return codes:
 - 0 clean / success
 - 1 verify finds non-blocking defects (MEDIUM, LOW)
-- 2 verify finds any HIGH defect, OR unreadable input, OR
-      caller error on append / init
+- 2 verify finds any HIGH defect, OR unreadable or missing input,
+      OR caller error, OR append refuses a damaged ledger
 - ``--help`` returns 0; unknown flag returns 2; ``--version``
   returns 0.
 """
@@ -26,7 +27,7 @@ import sys
 from typing import List, Optional, TextIO
 
 from . import __version__
-from .ledger import append, digest, head, init, verify
+from .ledger import append, digest, head, init, parse_json, verify
 from .rules import ALL_RULES
 from .types import LedgerError, Severity, Verdict, ascii_safe
 
@@ -66,7 +67,9 @@ def main(
             return _cmd_digest(args, stdout, stderr)
         if args.command == "head":
             return _cmd_head(args, stdout, stderr)
-    except LedgerError as e:
+    except (LedgerError, OSError, RecursionError) as e:
+        # RecursionError: head prints with indentation, which cannot
+        # nest as deeply as the parser.
         stderr.write(f"auditledger: {ascii_safe(str(e))}\n")
         return 2
 
@@ -114,6 +117,13 @@ def _parser() -> argparse.ArgumentParser:
     sp_ver.add_argument("--disable", action="append", default=[],
                         metavar="RULE",
                         help="Rule id to disable (may repeat).")
+    sp_ver.add_argument("--expect-entries", type=int, metavar="N",
+                        help="Anchor: fail if the ledger has fewer "
+                             "than N entries.")
+    sp_ver.add_argument("--expect-head", metavar="HEX",
+                        help="Anchor: fail if the ledger does not "
+                             "contain this head hash (at entry N if "
+                             "both are given).")
     sp_ver.add_argument("--include-info", action="store_true",
                         help="Include INFO-severity findings.")
 
@@ -135,29 +145,35 @@ def _cmd_init(args, stdout, stderr) -> int:
     return 0
 
 
+def _load_payload(text: str, source: str):
+    try:
+        payload, repeated = parse_json(text)
+    except (ValueError, RecursionError) as e:
+        raise LedgerError(f"{source} is not valid JSON ({e})")
+    if repeated:
+        raise LedgerError(
+            f"{source} repeats key(s): {', '.join(repeated)}")
+    return payload
+
+
 def _cmd_append(args, stdout, stderr) -> int:
     if args.payload is not None:
-        try:
-            payload = json.loads(args.payload)
-        except json.JSONDecodeError as e:
-            stderr.write(
-                f"auditledger: --payload is not valid JSON "
-                f"({e.msg} at col {e.colno})\n")
-            return 2
+        payload = _load_payload(args.payload, "--payload")
     else:
         if not os.path.isfile(args.payload_file):
             stderr.write(
                 f"auditledger: payload file not found: "
                 f"{args.payload_file!r}\n")
             return 2
-        with open(args.payload_file, "r", encoding="utf-8") as f:
-            try:
-                payload = json.load(f)
-            except json.JSONDecodeError as e:
-                stderr.write(
-                    f"auditledger: payload file is not valid JSON "
-                    f"({e.msg})\n")
-                return 2
+        with open(args.payload_file, "rb") as f:
+            data = f.read()
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError as e:
+            raise LedgerError(
+                f"payload file is not valid UTF-8 ({e.reason} at "
+                f"byte {e.start})")
+        payload = _load_payload(text, "payload file")
     entry = append(args.path, args.kind, payload, ts=args.ts)
     if args.json:
         stdout.write(json.dumps(entry.to_dict(),
@@ -169,8 +185,15 @@ def _cmd_append(args, stdout, stderr) -> int:
 
 
 def _cmd_verify(args, stdout, stderr) -> int:
-    result = verify(args.path)
     disabled = set(args.disable or [])
+    unknown = sorted(disabled - {r.id for r in ALL_RULES})
+    if unknown:
+        stderr.write(
+            f"auditledger: unknown rule id(s): "
+            f"{ascii_safe(', '.join(unknown))}\n")
+        return 2
+    result = verify(args.path, expect_head=args.expect_head,
+                    expect_entries=args.expect_entries)
     include_info = args.include_info
 
     findings = []
@@ -244,7 +267,8 @@ def _write_text_report(path, result, findings, stdout) -> None:
     stdout.write(f"path: {ascii_safe(path)}\n")
     stdout.write(f"entries checked: {result.entries_checked}\n")
     stdout.write(
-        f"head hash: {result.head_hash or '(empty ledger)'}\n")
+        f"head hash: "
+        f"{ascii_safe(result.head_hash or '(empty ledger)')}\n")
     stdout.write(f"findings: {len(findings)}\n")
     for f in findings:
         loc = []

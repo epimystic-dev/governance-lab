@@ -6,9 +6,17 @@ semantically equal objects MUST produce byte-identical output.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import unittest
 
 from auditledger import canonical_bytes
+
+
+VECTORS = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "vectors", "canonical_vectors.json")
 
 
 class KeyOrderIsFixed(unittest.TestCase):
@@ -53,6 +61,26 @@ class EqualityIsStable(unittest.TestCase):
         payload = {"a": 1, "list": ["x", "y"], "n": None, "f": 1.5}
         self.assertEqual(canonical_bytes(payload),
                          canonical_bytes(payload))
+
+
+class PublishedVectors(unittest.TestCase):
+    """The vectors let a verifier in another language be tested; a
+    change to any of them is a new format version."""
+
+    def test_vectors_match_byte_for_byte(self):
+        with open(VECTORS, "r", encoding="ascii") as f:
+            vectors = json.load(f)
+        self.assertEqual(len(vectors), 11)
+        for v in vectors:
+            with self.subTest(v["name"]):
+                value = json.loads(v["input"])
+                if v.get("refused"):
+                    self.assertRaises(ValueError, canonical_bytes, value)
+                    continue
+                out = canonical_bytes(value)
+                self.assertEqual(out.hex(), v["canonical_hex"])
+                self.assertEqual(hashlib.sha256(out).hexdigest(),
+                                 v["sha256"])
 
 
 if __name__ == "__main__":  # pragma: no cover

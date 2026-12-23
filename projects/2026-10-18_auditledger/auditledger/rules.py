@@ -20,7 +20,8 @@ ALL_RULES: List[Rule] = [
         description=(
             "A ledger row must be a single-line JSON object. "
             "A line that fails json.loads cannot be hashed and "
-            "cannot be verified."
+            "cannot be verified. This includes nesting that is too "
+            "deep and integers with more digits than Python converts."
         ),
     ),
     Rule(
@@ -58,8 +59,10 @@ ALL_RULES: List[Rule] = [
         title="prev does not match the previous row's hash",
         description=(
             "The prev field commits to the previous row's hash. "
-            "A mismatch localises any tamper, reorder, deletion, or "
-            "insertion to the exact pair of rows involved."
+            "A mismatch localises a reorder, an insertion, or a "
+            "deletion that is followed by later rows to the exact "
+            "pair of rows involved. Removing the newest rows leaves "
+            "no mismatch; AL-013 covers that."
         ),
     ),
     Rule(
@@ -123,6 +126,71 @@ ALL_RULES: List[Rule] = [
             "or negative seq cannot carry the +1-per-row invariant "
             "that AL-004 depends on, and would otherwise crash the "
             "walker on seq + 1 arithmetic."
+        ),
+    ),
+    Rule(
+        id="AL-012",
+        severity=Severity.HIGH,
+        title="line is not valid UTF-8",
+        description=(
+            "A ledger is UTF-8. A line that does not decode cannot "
+            "be parsed or hashed, so the walk stops there, as it "
+            "does for AL-001."
+        ),
+    ),
+    Rule(
+        id="AL-013",
+        severity=Severity.HIGH,
+        title="ledger does not extend the expected anchor",
+        description=(
+            "A chain with its newest rows removed is a shorter but "
+            "valid chain. An anchor from an earlier healthy verify "
+            "(--expect-entries, --expect-head) reveals that, and a "
+            "chain that was rebuilt from scratch. Only rows before "
+            "the first HIGH finding count towards the anchor."
+        ),
+    ),
+    Rule(
+        id="AL-014",
+        severity=Severity.HIGH,
+        title="an object in the row repeats a key",
+        description=(
+            "The hash covers the last value of a repeated key, but "
+            "other JSON readers return the first one, so a second "
+            "value can be read out of a row whose hash matches."
+        ),
+    ),
+    Rule(
+        id="AL-015",
+        severity=Severity.MEDIUM,
+        title="line is not in canonical form",
+        description=(
+            "append writes each row as its canonical encoding. Added "
+            "spaces, another key order or other escapes keep the "
+            "hash valid but show that the line was rewritten. CRLF "
+            "line endings are tolerated."
+        ),
+    ),
+    Rule(
+        id="AL-016",
+        severity=Severity.MEDIUM,
+        title="ts is earlier than a previous row's",
+        description=(
+            "Rows are appended in time order. A ts before the latest "
+            "one seen so far points to a clock that was set back, a "
+            "back-dated row, or event times passed in through --ts. "
+            "A ts that is not a calendar time is not compared."
+        ),
+    ),
+    Rule(
+        id="AL-017",
+        severity=Severity.MEDIUM,
+        title="blank line, or no newline at the end of the file",
+        description=(
+            "append writes one row per line and ends each with a "
+            "newline. A blank line was added by something else; a "
+            "missing final newline means an incomplete write or an "
+            "edit."
         ),
     ),
 ]

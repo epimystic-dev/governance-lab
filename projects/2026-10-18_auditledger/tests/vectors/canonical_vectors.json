@@ -1,0 +1,13 @@
+[
+ {"name": "integral float", "input": "{\"x\":1.0}", "canonical_hex": "7b2278223a312e307d", "sha256": "bf32f56236899e13ef54db875d136c6cbcc65244464829c54911aa9069b0ae25"},
+ {"name": "large float", "input": "{\"x\":1e16}", "canonical_hex": "7b2278223a31652b31367d", "sha256": "21d6bea42b17fd31195fc9fc560ab7d0494ba833cdd094be2836c21506e84464"},
+ {"name": "small float", "input": "{\"x\":1e-7}", "canonical_hex": "7b2278223a31652d30377d", "sha256": "c8b4301d31692cc55fc58ee2d4368e95e4971ac5d25036abceb45c33a05b0fcb"},
+ {"name": "negative zero", "input": "{\"x\":-0.0}", "canonical_hex": "7b2278223a2d302e307d", "sha256": "529436936b90ebdff10ece80ead76834aeae76aa1e44d6c334ac3ca3832a8fba"},
+ {"name": "integer above 2^53", "input": "{\"x\":18446744073709551616}", "canonical_hex": "7b2278223a31383434363734343037333730393535313631367d", "sha256": "b1231983c0dfb50b4b2cde99072280dabec45111ff67c632c3321a6e65093efc"},
+ {"name": "key order is by code point", "input": "{\"\\ud83d\\ude00\":2,\"\\uffff\":1}", "canonical_hex": "7b22efbfbf223a312c22f09f9880223a327d", "sha256": "c07399259f29babc3ab550e5dcfa10f3ac14b9e55a39a6b3e9100fc6100ef936"},
+ {"name": "U+2028 is not escaped", "input": "{\"x\":\"\\u2028\"}", "canonical_hex": "7b2278223a22e280a8227d", "sha256": "d44da9c545fe9de6468b538ffcd062a67d2be0fe78e969552f472168be5f078d"},
+ {"name": "U+001F is escaped", "input": "{\"x\":\"\\u001f\"}", "canonical_hex": "7b2278223a225c7530303166227d", "sha256": "fc21fcd3f4e205f55b7af4604215ee329bc7b81c3bde9f3e7613c20b761ddcd2"},
+ {"name": "non-ASCII is UTF-8", "input": "{\"name\":\"a\\u00e9b\"}", "canonical_hex": "7b226e616d65223a2261c3a962227d", "sha256": "e538b3226dadc3e62a7b2288e4d4c12c98eaa40dfc080b15b5ec71ba8433fcf4"},
+ {"name": "digit keys sort as text", "input": "{\"2\":\"b\",\"10\":\"a\"}", "canonical_hex": "7b223130223a2261222c2232223a2262227d", "sha256": "a76f9931f09e47db676e50eebb06409ca3288449353bcd0eed02e168f7c6caf2"},
+ {"name": "lone surrogate", "input": "{\"x\":\"\\ud800\"}", "refused": true}
+]

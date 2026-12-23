@@ -22,7 +22,15 @@ from auditledger import (
 )
 from auditledger.ledger import ZERO_HASH
 from auditledger.types import Severity, Verdict
-from tests.support import fresh_ledger_path, read_row, rewrite_line
+from tests.support import (
+    example_bytes,
+    fresh_ledger_path,
+    ledger_from,
+    read_bytes,
+    read_row,
+    rewrite_line,
+    sealed_line,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -115,6 +123,113 @@ class AppendTests(unittest.TestCase):
         init(p)
         self.assertRaises(LedgerError, append, p, "k",
                           {"x": float("nan")})
+
+    def test_append_rejects_ts_with_trailing_newline(self):
+        p = fresh_ledger_path()
+        init(p)
+        for ts in ("2026-10-18T09:00:00Z\n",
+                   "\u0662026-10-18T09:00:00Z", 20261018, b"x"):
+            with self.subTest(ascii(ts)):
+                self.assertRaises(LedgerError, append, p, "k", {}, ts=ts)
+        self.assertEqual(read_bytes(p), b"")
+
+    def test_whole_number_keys_verify(self):
+        # Sorted as numbers when hashed but as text when read back,
+        # these keys used to produce a row that looked tampered.
+        p = fresh_ledger_path()
+        init(p)
+        e = append(p, "scores", {2: "b", 10: "a"},
+                   ts="2026-10-18T09:00:00Z")
+        self.assertEqual(e.payload, {"2": "b", "10": "a"})
+        self.assertEqual(verify(p).findings, [])
+        self.assertEqual(head(p), e)
+
+    def test_append_rejects_what_cannot_be_encoded(self):
+        p = fresh_ledger_path()
+        init(p)
+        deep = []
+        for _ in range(100000):
+            deep = [deep]
+        for kind, payload in (("\ud800", {}), ("k", "\ud800"),
+                              ("k", {1: 0, "a": 0}), ("k", {1, 2}),
+                              ("k", deep)):
+            with self.subTest(ascii(kind) + type(payload).__name__):
+                self.assertRaises(LedgerError, append, p, kind, payload)
+        self.assertEqual(read_bytes(p), b"")
+
+    def test_nesting_limit_never_yields_an_unreadable_row(self):
+        # The row nests one level deeper than the payload.
+        p = fresh_ledger_path()
+        init(p)
+        low, high = 1, 100000  # low is accepted, high is refused
+        while high - low > 1:
+            mid = (low + high) // 2
+            payload = []
+            for _ in range(mid):
+                payload = [payload]
+            try:
+                append(p, "k", payload, ts="2026-10-18T09:00:00Z")
+                low = mid
+            except LedgerError:
+                high = mid
+        with open(p, "rb") as f:
+            for line in f:
+                json.loads(line)
+
+
+# ---------------------------------------------------------------------------
+# Append refuses to extend a file that is missing or damaged.
+# ---------------------------------------------------------------------------
+
+class AppendRefusesDamage(unittest.TestCase):
+    def _refused(self, data):
+        p = ledger_from(data)
+        self.assertRaises(LedgerError, append, p, "k", {"x": 1},
+                          ts="2026-10-18T10:00:00Z")
+        self.assertEqual(read_bytes(p), data)
+
+    def _with_last(self, **changes):
+        lines = example_bytes().splitlines(keepends=True)
+        row = dict(json.loads(lines[-1]), **changes)
+        return lines, row
+
+    def test_missing_file_is_not_created(self):
+        p = fresh_ledger_path()
+        with self.assertRaises(LedgerError) as cm:
+            append(p, "k", {"x": 1})
+        self.assertIn("create it with init", str(cm.exception))
+        self.assertFalse(os.path.exists(p))
+
+    def test_missing_final_newline(self):
+        self._refused(example_bytes()[:-1])
+
+    def test_bad_seq_even_with_a_matching_hash(self):
+        for seq in ("2", True, 1.0, None, [], -5):
+            with self.subTest(repr(seq)):
+                lines, row = self._with_last(seq=seq)
+                self._refused(b"".join(lines[:-1]) + sealed_line(row))
+
+    def test_edited_row(self):
+        for changes in ({"seq": 7}, {"seq": 2.0}, {"prev": None},
+                        {"payload": {"action": "deny"}},
+                        {"payload": float("inf")}, {"payload": "\ud800"},
+                        {"hash": None}, {"hash": "zz"}, {"hash": 5}):
+            with self.subTest(repr(changes)):
+                lines, row = self._with_last(**changes)
+                line = json.dumps(row, sort_keys=True,
+                                  separators=(",", ":")) + "\n"
+                self._refused(b"".join(lines[:-1]) + line.encode())
+
+    def test_last_row_is_not_a_row(self):
+        for line in (b"[]\n", b"{}\n", b"5\n", b"{\n", b'{"k":"\xff"}\n',
+                     b"[" * 100000 + b"\n", b"9" * 5000 + b"\n"):
+            with self.subTest(line[:12]):
+                self._refused(example_bytes() + line)
+
+    def test_last_row_repeats_a_key(self):
+        lines = example_bytes().splitlines(keepends=True)
+        lines[-1] = lines[-1].replace(b"{", b'{"payload":{},', 1)
+        self._refused(b"".join(lines))
 
 
 # ---------------------------------------------------------------------------
@@ -357,6 +472,101 @@ class VerifyTamperLocalisationTests(unittest.TestCase):
                                       separators=(",", ":")))
         res = verify(p)
         self.assertIn("AL-011", self._ids(res))
+
+
+class DamageDoesNotCrashVerify(unittest.TestCase):
+    def _hits(self, data, rule_id):
+        res = verify(ledger_from(data))
+        return [f for f in res.findings if f.rule_id == rule_id]
+
+    def test_AL_012_not_utf8(self):
+        lines = example_bytes().splitlines(keepends=True)
+        lines[1] = lines[1].replace(b"read", b"re\xffd")
+        res = verify(ledger_from(b"".join(lines)))
+        self.assertEqual([(f.rule_id, f.line_number)
+                          for f in res.findings], [("AL-012", 2)])
+        self.assertEqual(res.entries_checked, 1)  # the walk stops
+        self.assertEqual(res.verdict, Verdict.UNHEALTHY)
+
+    def test_AL_001_too_deep_or_too_long(self):
+        for line in (b"[" * 100000 + b"]" * 100000, b"9" * 5000):
+            with self.subTest(line[:4]):
+                hits = self._hits(example_bytes() + line + b"\n",
+                                  "AL-001")
+                self.assertEqual(hits[0].line_number, 4)
+
+    def test_AL_007_trailing_newline_and_other_digits(self):
+        row = json.loads(example_bytes().splitlines()[0])
+        for ts in ("2026-10-18T09:30:00Z\n",
+                   "\u0662026-10-18T09:30:00Z"):
+            with self.subTest(ascii(ts)):
+                self.assertTrue(self._hits(
+                    sealed_line(dict(row, ts=ts)), "AL-007"))
+
+    def test_AL_008_trailing_newline(self):
+        row = json.loads(example_bytes().splitlines()[0])
+        line = sealed_line(dict(row, prev=ZERO_HASH + "\n"))
+        self.assertTrue(self._hits(line, "AL-008"))
+
+    def test_seq_too_long_to_add_one_to(self):
+        lines = example_bytes().splitlines(keepends=True)
+        lines[0] = lines[0].replace(b'"seq":0', b'"seq":' + b"9" * 4300)
+        hits = self._hits(b"".join(lines), "AL-004")
+        self.assertEqual([f.line_number for f in hits], [1, 2])
+
+
+class AL_016_TimeGoesBackwards(unittest.TestCase):
+    def _lines(self, *stamps):
+        p = fresh_ledger_path()
+        init(p)
+        for ts in stamps:
+            append(p, "k", {}, ts=ts)
+        res = verify(p)
+        self.assertTrue(all(f.rule_id == "AL-016" for f in res.findings))
+        return [f.line_number for f in res.findings]
+
+    def test_fires_against_the_latest_so_far(self):
+        self.assertEqual(self._lines(
+            "2026-10-18T09:00:05Z", "2026-10-18T09:00:01Z",
+            "2026-10-18T09:00:03Z", "2026-10-18T09:00:05Z"), [2, 3])
+
+    def test_offsets_are_compared_as_moments(self):
+        self.assertEqual(self._lines(
+            "2026-10-18T09:00:00Z", "2026-10-18T10:30:00+01:00",
+            "2026-10-18T08:00:00-02:00", "2026-10-18T10:30:00+01:00"),
+            [4])
+
+    def test_fraction_of_any_length(self):
+        self.assertEqual(self._lines(
+            "2026-10-18T09:00:00.1Z", "2026-10-18T09:00:00.1234567Z",
+            "2026-10-18T09:00:00.2Z", "2026-10-18T09:00:00.15Z"), [4])
+
+    def test_not_a_calendar_time_is_skipped(self):
+        self.assertEqual(self._lines(
+            "2026-10-18T09:00:59Z", "2026-10-18T09:00:60Z",
+            "2026-13-18T09:00:00Z", "0000-01-01T00:00:00Z",
+            "2026-10-18T09:00:00+99:99", "2026-10-18T09:01:00Z"), [])
+
+    def test_ends_of_the_calendar(self):
+        self.assertEqual(self._lines(
+            "0001-01-01T00:00:00+23:59", "0001-01-01T00:00:00Z",
+            "9999-12-31T23:59:59Z", "9999-12-31T23:59:59-23:59"), [])
+
+
+class HeadAndDigestOnBadFiles(unittest.TestCase):
+    def test_missing_file(self):
+        p = fresh_ledger_path()
+        self.assertRaises(LedgerError, head, p)
+        self.assertRaises(LedgerError, digest, p)
+
+    def test_damaged_last_row(self):
+        row = json.loads(example_bytes().splitlines()[0])
+        for line in (json.dumps(dict(row, hash=None)).encode(),
+                     b"[]", b'"\xff"'):
+            with self.subTest(line[:8]):
+                p = ledger_from(line + b"\n")
+                self.assertRaises(LedgerError, head, p)
+                self.assertRaises(LedgerError, digest, p)
 
 
 class LedgerFacade(unittest.TestCase):
