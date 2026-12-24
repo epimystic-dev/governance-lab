@@ -50,7 +50,7 @@ class PackageSurfaceTests(unittest.TestCase):
         for name in ("Severity", "Verdict", "Finding", "ScanResult",
                      "ALL_RULES", "Rule", "PRIMARY_TOKENS",
                      "RUNG_TOKENS", "scan", "parse_tag",
-                     "split_blocks", "load"):
+                     "split_blocks", "load", "load_path"):
             self.assertTrue(hasattr(rungtag, name), name)
 
     def test_all_rules_is_list_of_rule_objects(self):

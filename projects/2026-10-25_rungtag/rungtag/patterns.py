@@ -8,9 +8,7 @@ Each TAG is one of the primary tokens below, or a rung dimension. The
 primary token set is the small vocabulary that appears in several
 publicly documented reasoning-depth-tag conventions and in the
 parallel reasoning-depth-tag vocabulary in the FaithCoT-Bench public
-materials. A caller may extend
-the primary set via Patterns.extra_primary when constructing a scanner;
-unknown tokens become RT-003.
+materials. Any other token is reported as RT-008.
 
 Rung dimensions
 ---------------
@@ -31,13 +29,22 @@ Block grammar
 A block is one segment of input bounded by a markdown H2 line (``## ``)
 or the explicit ``---BLOCK---`` separator or start-of-input.
 Within the first consecutive non-blank lines of a block, any line
-matching ``^(tag|checker|checker_role):\\s*(.+)$`` is a header field.
+matching ``^(tag|checker|checker_role|checks):\\s*(.+)$`` is a header
+field; the key may be written in any case and is stored in lower case.
 Content begins at the first blank line or at the first line that is
 not a header field.
 
-The parser is intentionally minimal. It does not run markdown; it
-reads lines. It does not re-tokenise text; it finds blocks, counts
-words, and matches a small set of regular expressions.
+A delimiter inside a fenced code block is quoted text and starts no
+block. A fence that is never closed hides nothing.
+
+Lines end at LF, CRLF or CR and nowhere else. ``str.splitlines()``
+also splits at the characters in ``LINE_BREAKS``, so one physical line
+could carry both a tag and a checker. A header or delimiter line that
+contains such a character is noted in ``Block.odd_breaks``.
+
+The parser is intentionally minimal. Apart from fences it does not run
+markdown; it reads lines. It does not re-tokenise text; it finds
+blocks, counts words, and matches a small set of regular expressions.
 """
 
 from __future__ import annotations
@@ -70,10 +77,22 @@ RUNG_REQUIRES: Dict[str, FrozenSet[str]] = {
 }
 
 
-_BLOCK_H2_RE = re.compile(r"^##\s+(.+?)\s*$")
+# No two neighbouring parts of these patterns can match the same blanks:
+# a line of many blanks would then take minutes. The callers strip.
+_BLOCK_H2_RE = re.compile(r"^##\s+(.+)$")
 _BLOCK_SEP_RE = re.compile(r"^-{3}BLOCK-{3}\s*$")
-_HEADER_RE = re.compile(r"^(tag|checker|checker_role)\s*:\s*(.+?)\s*$")
-_TAG_SHAPE_RE = re.compile(r"^\(\s*([^)]*)\s*\)\s*$")
+_HEADER_RE = re.compile(
+    r"^(?ai:(tag|checker|checker_role|checks))\s*:\s*(.+)$")
+_TAG_SHAPE_RE = re.compile(r"^\(([^)]*)\)$")
+
+# A backtick fence with a backtick in its info string is inline code.
+_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")
+_FENCE_CLOSE_RE = re.compile(r"^ {0,3}(?:`{3,}|~{3,})[ \t]*$")
+
+# What str.splitlines() takes for a line end besides LF, CRLF and CR:
+# vertical tab, form feed, U+001C to U+001E, U+0085, U+2028, U+2029.
+LINE_BREAKS = "\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+LINE_BREAK_RE = re.compile("[" + LINE_BREAKS + "]")
 
 
 @dataclass
@@ -101,6 +120,67 @@ class Block:
     content_start_line: int
     headers: List[HeaderField] = field(default_factory=list)
     content: str = ""
+    # (1-indexed line, the distinct LINE_BREAKS characters in it) for
+    # each header or delimiter line that contains one.
+    odd_breaks: List[Tuple[int, str]] = field(default_factory=list)
+
+
+def _split_lines(text: str) -> List[str]:
+    """Split at LF, CRLF and CR only."""
+    return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def _fenced_lines(lines: List[str]) -> Set[int]:
+    """Indices of the lines that belong to a closed fenced code block."""
+    # Bottom up, so that each opening line finds its closing line without
+    # a search to the end of the text. ``closers`` holds, per character,
+    # the (line, length) of the closing lines below, the nearest last;
+    # one that is no longer than a nearer one can never be needed.
+    closing: Dict[int, int] = {}
+    closers: Dict[str, List[Tuple[int, int]]] = {"`": [], "~": []}
+    for i in range(len(lines) - 1, -1, -1):
+        m = _FENCE_OPEN_RE.match(lines[i])
+        if not m:
+            continue
+        run = m.group(1)
+        below = closers[run[0]]
+        for end, length in reversed(below):
+            if length >= len(run):
+                closing[i] = end
+                break
+        if _FENCE_CLOSE_RE.match(lines[i]):
+            while below and below[-1][1] <= len(run):
+                below.pop()
+            below.append((i, len(run)))
+
+    fenced: Set[int] = set()
+    i = 0
+    while i < len(lines):
+        end = closing.get(i, i)
+        if end > i:
+            fenced.update(range(i, end + 1))
+        i = end + 1
+    return fenced
+
+
+def _is_delimiter(line: str) -> bool:
+    return bool(_BLOCK_H2_RE.match(line) or _BLOCK_SEP_RE.match(line))
+
+
+def _breaks_delimiter(line: str) -> bool:
+    """True if a LINE_BREAKS character sits inside a delimiter line, or
+    if the line would hold a delimiter were the character a line end."""
+    if not LINE_BREAK_RE.search(line):
+        return False
+    if _is_delimiter(line):
+        return bool(LINE_BREAK_RE.search(line.strip()))
+    return any(_is_delimiter(part) for part in LINE_BREAK_RE.split(line))
+
+
+def _breaks_header(line: str) -> bool:
+    """The same for a line in the header area of a block."""
+    return bool(LINE_BREAK_RE.search(line)) and any(
+        _HEADER_RE.match(part) for part in LINE_BREAK_RE.split(line))
 
 
 def split_blocks(text: str) -> List[Block]:
@@ -109,9 +189,15 @@ def split_blocks(text: str) -> List[Block]:
     If no delimiter is found at the start, the whole stream is one
     unnamed block starting at line 1.
     """
-    lines = text.splitlines()
+    lines = _split_lines(text)
+    fenced = _fenced_lines(lines)
     starts: List[Tuple[int, Optional[str]]] = []
+    odd_lines: List[int] = []
     for i, line in enumerate(lines):
+        if i in fenced:
+            continue
+        if _breaks_delimiter(line):
+            odd_lines.append(i)
         m = _BLOCK_H2_RE.match(line)
         if m:
             starts.append((i, m.group(1).strip()))
@@ -126,14 +212,18 @@ def split_blocks(text: str) -> List[Block]:
             starts.pop(0)
 
     blocks: List[Block] = []
+    next_odd = 0
     for idx, (li, title) in enumerate(starts):
         end = starts[idx + 1][0] if idx + 1 < len(starts) else len(lines)
         # The delimiter line itself is NOT part of the block content
         # unless the block has no delimiter (unnamed first block).
-        body_start = li + 1 if (title is not None or _is_sep_line(lines, li)) else li
+        body_start = li + 1 if _is_delimiter(lines[li]) else li
         block_lines = lines[body_start:end]
 
-        headers, header_end_rel = _parse_headers(block_lines, body_start)
+        headers, header_end_rel, odd = _parse_headers(block_lines, body_start)
+        while next_odd < len(odd_lines) and odd_lines[next_odd] < end:
+            odd.add(odd_lines[next_odd])
+            next_odd += 1
         content_start = body_start + header_end_rel
         content_lines = lines[content_start:end]
         content = "\n".join(content_lines).strip()
@@ -145,48 +235,51 @@ def split_blocks(text: str) -> List[Block]:
             content_start_line=content_start + 1,
             headers=headers,
             content=content,
+            odd_breaks=[
+                (i + 1, "".join(dict.fromkeys(LINE_BREAK_RE.findall(lines[i]))))
+                for i in sorted(odd)
+            ],
         ))
     return blocks
 
 
-def _is_sep_line(lines: List[str], i: int) -> bool:
-    if 0 <= i < len(lines):
-        line = lines[i]
-        return bool(_BLOCK_H2_RE.match(line) or _BLOCK_SEP_RE.match(line))
-    return False
-
-
-def _parse_headers(body_lines, body_start) -> Tuple[List[HeaderField], int]:
+def _parse_headers(
+    body_lines, body_start
+) -> Tuple[List[HeaderField], int, Set[int]]:
     """Parse header fields from the top of a block body.
 
-    Returns (headers, relative_offset_of_first_content_line).
+    Returns (headers, relative_offset_of_first_content_line,
+    indices_of_header_lines_with_a_LINE_BREAKS_character).
     """
     headers: List[HeaderField] = []
+    odd: Set[int] = set()
     i = 0
     seen_non_header = False
     for i, line in enumerate(body_lines):
         if line.strip() == "":
             # Blank line ends headers. Content starts on the NEXT line.
             if headers:
-                return headers, i + 1
+                return headers, i + 1, odd
             # No headers found yet; treat the blank as content-adjacent
             # whitespace and continue scanning.
             continue
+        if _breaks_header(line):
+            odd.add(body_start + i)
         m = _HEADER_RE.match(line)
         if m:
             if seen_non_header:
                 # Headers must be at the top of the block; after
                 # content starts, no more headers.
-                return headers, _first_nonblank(body_lines)
+                return headers, _first_nonblank(body_lines), odd
             headers.append(HeaderField(
-                key=m.group(1),
+                key=m.group(1).lower(),
                 value=m.group(2).strip(),
                 line_no=body_start + i + 1,
             ))
             continue
         # First non-header, non-blank line -> content starts here.
-        return headers, i
-    return headers, len(body_lines)
+        return headers, i, odd
+    return headers, len(body_lines), odd
 
 
 def _first_nonblank(lines: List[str]) -> int:

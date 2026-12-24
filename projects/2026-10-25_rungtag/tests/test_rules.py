@@ -67,9 +67,9 @@ class RT002_IteratedWithoutChecker(unittest.TestCase):
         self.assertIn("RT-002", scan_rule_ids(text))
 
     def test_quiet_when_sibling_block_declares_checker_role(self):
-        # A sibling block that carries a `checker_role:` header IS
-        # a declarative sibling-checker signal and suppresses RT-002
-        # (preserves the existing permissive-sibling design).
+        # A sibling block that names a checker and lists this block in
+        # its `checks:` header suppresses RT-002. The checker header
+        # alone does not (see test_binding.py).
         text = (
             "## Analysis\n"
             "tag: (reasoning, iterated)\n"
@@ -81,6 +81,7 @@ class RT002_IteratedWithoutChecker(unittest.TestCase):
             + "## Review\n"
             + "tag: (normal)\n"
             + "checker_role: reviewer\n"
+            + "checks: Analysis\n"
             + "\n"
             + "A review block that declares the checker role.\n"
         )
@@ -272,7 +273,7 @@ class RT010_NormalWithNonTrivialPrimary(unittest.TestCase):
 
     def test_quiet_on_reasoning_iterated_pairing(self):
         # (reasoning, iterated) is the explicitly-permitted compound
-        # (see CLAUDE.md: "Tags compose: (reasoning, iterated) valid").
+        # (see "Block and tag grammar" in the project README).
         # RT-010 must not over-fire on it.
         text = (
             "## block\n"

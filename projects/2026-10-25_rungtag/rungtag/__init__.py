@@ -14,6 +14,7 @@ Public surface:
 - ``scan(text)``                         rules check, returns ScanResult
 - ``parse_tag(raw)``                     tag parser used by scan
 - ``split_blocks(text)``                 block parser used by scan
+- ``load_path(path)``                    file loader, raises OSError if it cannot read
 - ``load(path_or_text)``                 convenience loader
 """
 
@@ -34,10 +35,10 @@ from .patterns import (
     split_blocks,
 )
 from .rules import ALL_RULES, scan
-from .io_utils import load
+from .io_utils import load, load_path
 
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 __all__ = [
@@ -55,4 +56,5 @@ __all__ = [
     "parse_tag",
     "split_blocks",
     "load",
+    "load_path",
 ]

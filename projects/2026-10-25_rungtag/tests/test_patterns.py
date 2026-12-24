@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import unittest
 
 from tests import support  # noqa: F401
@@ -84,6 +85,85 @@ class SplitBlocks(unittest.TestCase):
         self.assertIn("tag", keys)
         self.assertIn("checker_role", keys)
         self.assertIn("content line", bs[0].content)
+
+
+    def test_header_key_in_any_case(self):
+        for key in ("Tag", "TAG", "Checker", "Checker_Role", "CHECKS"):
+            header, = split_blocks("## a\n" + key + ": x\n")[0].headers
+            self.assertEqual((header.key, header.value), (key.lower(), "x"))
+
+    def test_look_alike_letter_is_no_header_key(self):
+        # U+212A KELVIN SIGN equals "k" when case is ignored.
+        bs = split_blocks("## a\nchec\u212aer: bob\n")
+        self.assertEqual(bs[0].headers, [])
+
+    def test_lines_end_at_lf_crlf_and_cr(self):
+        text = "## a\ntag: (normal)\nchecker: bob\n\nbody\n## b\nmore\n"
+        expected = split_blocks(text)
+        self.assertEqual([b.title for b in expected], ["a", "b"])
+        for end in ("\r\n", "\r"):
+            self.assertEqual(split_blocks(text.replace("\n", end)), expected)
+
+    def test_no_other_character_ends_a_line(self):
+        for ch in "\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029":
+            header, = split_blocks(
+                "## a\ntag: (normal)" + ch + "checker: bob\n")[0].headers
+            self.assertEqual(header.key, "tag")
+
+
+class FencedCode(unittest.TestCase):
+    def _titles(self, *lines):
+        return [b.title for b in split_blocks("\n".join(("## a",) + lines))]
+
+    def test_closed_fence_hides_delimiters(self):
+        for opening, closing in (
+            ("```", "```"), ("~~~md", "~~~"), ("   ```text", "  `````  "),
+            ("~~~ a `b` ~~~", "~~~"), ("````", "````\t"),
+        ):
+            self.assertEqual(
+                self._titles("x", opening, "## no", "---BLOCK---", closing,
+                             "## b"),
+                ["a", "b"], opening)
+
+    def test_shorter_or_other_fence_does_not_close(self):
+        self.assertEqual(
+            self._titles("````", "```", "## no", "~~~~", "```` x", "## no",
+                         "````", "## b"),
+            ["a", "b"])
+
+    def test_unclosed_fence_hides_nothing(self):
+        self.assertEqual(self._titles("```", "## b", "~~~", "## c"),
+                         ["a", "b", "c"])
+
+    def test_closed_fence_after_an_unclosed_one(self):
+        self.assertEqual(
+            self._titles("````", "## b", "```", "## no", "```", "## c"),
+            ["a", "b", "c"])
+
+    def test_not_a_fence(self):
+        for line in ("    ```", "``", "```code``` inline", "> ```"):
+            self.assertEqual(self._titles(line, "## b", line, "## c"),
+                             ["a", "b", "c"], line)
+
+    def test_many_unclosed_fences_stay_fast(self):
+        text = "## a\n" + "```x\n## b\n" * 50000
+        self.assertEqual(len(split_blocks(text)), 50001)
+        # Each opening line is shorter than the one before.
+        text = "\n".join("`" * n + "x" for n in range(2000, 3, -1))
+        self.assertEqual(len(split_blocks(text + "\n```" * 2001)), 1)
+
+
+class LongLines(unittest.TestCase):
+    def test_lines_of_blanks_are_read_quickly(self):
+        # In linear time this takes a moment, in cubic time hours.
+        blanks = " " * 50000
+        start = time.perf_counter()
+        self.assertTrue(parse_tag("(" + blanks + "x").malformed)
+        self.assertFalse(parse_tag("(" + blanks + "normal" + blanks + ")").malformed)
+        for line in ("##" + blanks + "a" + blanks + "b", "tag:" + blanks + "(x",
+                     "---BLOCK---" + blanks + "x"):
+            split_blocks(line + "\n")
+        self.assertLess(time.perf_counter() - start, 10)
 
 
 class WordCount(unittest.TestCase):

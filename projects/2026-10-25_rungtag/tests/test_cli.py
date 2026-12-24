@@ -8,11 +8,18 @@ import subprocess
 import sys
 import unittest
 
+from unittest import mock
+
 from tests import support  # noqa: F401
 from tests.support import healthy_text, run_cli, write_temp
 
+import rungtag
+from rungtag import cli
+from rungtag.types import Finding, ScanResult, Severity
+
 
 PKG_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HEALTHY = os.path.join(PKG_DIR, "examples", "healthy.md")
 
 
 class UnknownFlag(unittest.TestCase):
@@ -45,7 +52,7 @@ class ReturnCodes(unittest.TestCase):
         )
         d, p = write_temp(text)
         rc, out, _ = run_cli([p])
-        # RT-006 is LOW; the only HIGH-worthy rules are RT-001 and
+        # RT-006 is MEDIUM; the only HIGH-worthy rules are RT-001 and
         # RT-002, neither of which should fire here.
         self.assertEqual(rc, 1)
         self.assertIn("RT-006", out)
@@ -98,6 +105,75 @@ class ThresholdFlags(unittest.TestCase):
         rc, out, _ = run_cli([p, "--substantive", "5"])
         self.assertEqual(rc, 2)
         self.assertIn("RT-001", out)
+
+
+class ReadingFiles(unittest.TestCase):
+    """The same transcript, as other programs save it."""
+
+    def setUp(self):
+        with open(HEALTHY, "rb") as f:
+            self.data = f.read().replace(b"\r\n", b"\n")
+
+    def _check(self, data):
+        d, p = write_temp("")
+        with open(p, "wb") as f:
+            f.write(data)
+        return run_cli([p])
+
+    def test_healthy_example_in_other_forms(self):
+        for name, data in {
+            "byte order mark": b"\xef\xbb\xbf" + self.data,
+            "CRLF": self.data.replace(b"\n", b"\r\n"),
+            "CR": self.data.replace(b"\n", b"\r"),
+            "Tag:": self.data.replace(b"\ntag:", b"\nTag:"),
+        }.items():
+            self.assertNotEqual(data, self.data, name)
+            rc, out, err = self._check(data)
+            self.assertEqual((rc, err), (0, ""), name + out)
+
+    def test_quoted_heading(self):
+        quote = ("## a\ntag: (normal)\n\n~~~md\n## Install\n"
+                 + "word " * 60 + "\n")
+        rc, out, _ = self._check((quote + "~~~\n").encode("ascii"))
+        self.assertEqual(rc, 0, out)
+        rc, out, _ = self._check(quote.encode("ascii"))
+        self.assertEqual(rc, 2, out)
+        self.assertIn("RT-001  [HIGH] @ block[1]", out)
+
+    def test_load_path(self):
+        d, p = write_temp("")
+        with open(p, "wb") as f:
+            f.write(b"\xef\xbb\xbf" + self.data)
+        text = self.data.decode("ascii")
+        self.assertEqual(rungtag.load_path(p), text)
+        self.assertEqual(rungtag.load(p), text)
+
+    def test_load_path_on_a_missing_file_raises(self):
+        with self.assertRaises(OSError):
+            rungtag.load_path("no/such/file.md")
+        # load() is documented to return the string itself.
+        self.assertEqual(rungtag.load("no/such/file.md"), "no/such/file.md")
+
+
+class InfoFindings(unittest.TestCase):
+    """No rule is INFO today, so the scan is replaced."""
+
+    def _run(self, *flags):
+        result = ScanResult(findings=[
+            Finding("RT-001", Severity.INFO, "a note", "block[0]")])
+        with mock.patch.object(cli, "scan", lambda *a, **k: result):
+            rc, out, _ = run_cli([HEALTHY, "--json", *flags])
+        report = json.loads(out)
+        return rc, report["verdict"], len(report["findings"])
+
+    def test_hidden_by_default(self):
+        self.assertEqual(self._run(), (0, "healthy", 0))
+
+    def test_include_info_changes_neither_rc_nor_verdict(self):
+        self.assertEqual(self._run("--include-info"), (0, "healthy", 1))
+
+    def test_strict_counts_them(self):
+        self.assertEqual(self._run("--strict"), (1, "needs-attention", 1))
 
 
 class AsciiSafeReport(unittest.TestCase):
