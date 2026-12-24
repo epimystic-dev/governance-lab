@@ -22,12 +22,12 @@ from __future__ import annotations
 import datetime
 import hashlib
 import io
-import json
 import os
 import re
 import tempfile
 from typing import Any, Iterable, List, Optional, Tuple
 
+from . import _jsonguard
 from .canonical import canonical_bytes
 from .rules import ALL_RULES
 from .types import (
@@ -129,7 +129,7 @@ def append(
     # will read. Whole-number keys must become strings before they are
     # sorted, or the hash would cover a different key order.
     try:
-        payload = json.loads(canonical_bytes(payload))
+        payload = _jsonguard.loads(canonical_bytes(payload))
         entry = Entry(
             seq=0 if last is None else last.seq + 1,
             ts=ts,
@@ -142,7 +142,7 @@ def append(
         line = canonical_bytes(entry.to_dict()) + b"\n"
         # A row nests one level deeper than its payload; make sure it
         # still reads back.
-        json.loads(line)
+        _jsonguard.loads(line)
     except (TypeError, ValueError, RecursionError) as e:
         raise LedgerError(f"row is not canonically serialisable: {e}")
 
@@ -533,7 +533,8 @@ def parse_json(text: str) -> Tuple[Any, List[str]]:
     value, other readers keep the first.
 
     Raises ``ValueError`` (which includes JSONDecodeError) or
-    ``RecursionError`` if the text cannot be parsed.
+    ``RecursionError`` if the text cannot be parsed. Nesting deeper
+    than 256 levels is refused on every Python version.
     """
     repeated = {}  # used as an ordered set
 
@@ -547,16 +548,30 @@ def parse_json(text: str) -> Tuple[Any, List[str]]:
                 seen.add(key)
         return obj
 
-    value = json.loads(text, object_pairs_hook=build)
+    value = _jsonguard.loads(text, object_pairs_hook=build)
     return value, list(repeated)
 
 
+def _plain(value: Any) -> str:
+    """repr() of a JSON value, except that text keeps its characters.
+    repr() would escape them, and ascii_safe() could not show them.
+    """
+    if isinstance(value, str):
+        return f"'{value}'"
+    if isinstance(value, list):
+        return "[" + ", ".join(map(_plain, value)) + "]"
+    if isinstance(value, dict):
+        return "{" + ", ".join(
+            f"{_plain(k)}: {_plain(v)}" for k, v in value.items()) + "}"
+    return repr(value)
+
+
 def _show(value: Any) -> str:
-    """repr() for a message. A value deep or long enough to make repr()
+    """A value for a message. One deep or long enough to make repr()
     fail must not take the report down with it.
     """
     try:
-        return repr(value)
+        return _plain(value)
     except (ValueError, RecursionError):
         return "(too large to show)"
 

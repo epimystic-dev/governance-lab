@@ -132,7 +132,8 @@ class UnreadableBytesTests(unittest.TestCase):
             with self.subTest(label=label):
                 r = self._run_bytes(data)
                 self.assertEqual(r.returncode, 2, r.stderr)
-                self.assertIn("as UTF-8 JSON", r.stderr)
+                self.assertIn("nesting deeper than 256 levels" if label == "nested"
+                              else "as UTF-8 JSON", r.stderr)
                 self.assertEqual(r.stdout, "")
 
     def test_repeated_key(self):

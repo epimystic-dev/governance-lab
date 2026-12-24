@@ -229,26 +229,23 @@ class DamageNeverCrashes(unittest.TestCase):
         # number, must not break either report.
         lines = example_bytes().splitlines(keepends=True)
         lines[-1] = (b'{"hash":"\\ud800","kind":"k","payload":1,'
-                     b'"prev":"x","seq":' + b"[" * 700 + b"]" * 700
+                     b'"prev":"x","seq":' + b"[" * 200 + b"]" * 200
                      + b',"ts":"2026-10-18T10:00:00Z"}\n')
         p = ledger_from(b"".join(lines))
         self.assertIn("AL-011", self._exit_two("verify", p))
         self.assertIn("AL-011", self._exit_two("verify", p, "--json"))
 
-    def test_head_of_a_deeply_nested_row(self):
-        # Python 3.12 parses this but cannot print it with
-        # indentation; 3.15 can do both.
+    def test_head_of_the_deepest_row(self):
+        # Printing with indentation recurses more than parsing does.
         p = fresh_ledger_path()
         run_cli(["init", p])
-        rc, _, _ = run_cli([
+        rc, _, err = run_cli([
             "append", p, "--kind", "k",
-            "--payload", "[" * 2000 + "]" * 2000,
+            "--payload", "[" * 255 + "]" * 255,
             "--ts", "2026-10-18T09:00:00Z"])
-        if rc != 0:
-            self.skipTest("this Python does not parse 2000 levels")
+        self.assertEqual(rc, 0, err)
         r = run_module("head", p)
-        self.assertIn(r.returncode, (0, 2))
-        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_os_error(self):
         # A directory exists but cannot be opened as a ledger.

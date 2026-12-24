@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import json
 import os
 from typing import Any, Dict, List, Tuple
 
+from . import _jsonguard
 from .types import ValidationError
 
 
@@ -29,10 +29,12 @@ def load(path_or_text: str) -> Any:
 
     If ``path_or_text`` is an existing file, read and parse it; otherwise
     treat it as JSON text. A file must be UTF-8; a byte order mark at its
-    start is dropped. Raises ``ValidationError`` if an object repeats a key.
+    start is dropped. Raises ``ValidationError`` if an object repeats a key,
+    and ``JSONDecodeError`` for text that is not JSON or nests deeper than
+    256 levels.
     """
     if isinstance(path_or_text, str) and os.path.isfile(path_or_text):
         with open(path_or_text, "rb") as f:
             text = f.read().decode("utf-8-sig")
-        return json.loads(text, object_pairs_hook=_unique_keys)
-    return json.loads(path_or_text, object_pairs_hook=_unique_keys)
+        return _jsonguard.loads(text, object_pairs_hook=_unique_keys)
+    return _jsonguard.loads(path_or_text, object_pairs_hook=_unique_keys)

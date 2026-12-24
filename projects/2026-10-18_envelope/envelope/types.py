@@ -97,15 +97,17 @@ def rollup(findings) -> Verdict:
 def ascii_safe(text: Any) -> str:
     """Render arbitrary content ASCII-safe for the text report.
 
-    Non-ASCII characters become ``<U+XXXX>`` so a Windows console on
-    cp1252 cannot crash the reporter mid-write.
+    Every character outside printable ASCII becomes ``<U+XXXX>``, line
+    breaks and tabs included: the input cannot add lines of its own to
+    the report, and a Windows console on cp1252 cannot crash the
+    reporter mid-write.
     """
     if not isinstance(text, str):
         text = str(text)
     out = []
     for ch in text:
         cp = ord(ch)
-        if 0x20 <= cp <= 0x7E or ch in ("\n", "\t"):
+        if 0x20 <= cp <= 0x7E:
             out.append(ch)
         else:
             out.append(f"<U+{cp:04X}>")

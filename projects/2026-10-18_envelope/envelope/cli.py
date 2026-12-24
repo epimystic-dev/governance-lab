@@ -8,7 +8,7 @@ Conforms to the lab's CLI contract:
 - Results on stdout, diagnostics on stderr
 - Return codes: 0 clean; 1 non-blocking (LOW/MEDIUM) findings, or an
   INFO finding under ``--strict``; 2 HIGH findings or structural failure
-  or unreadable input or an unknown rule id
+  or unreadable input or an unknown rule id or an internal error
 """
 
 from __future__ import annotations
@@ -30,6 +30,24 @@ def main(
     argv: Optional[List[str]] = None,
     stdout: Optional[TextIO] = None,
     stderr: Optional[TextIO] = None,
+) -> int:
+    """Run the command. A crash exits with 2, because 1 means "warnings only"."""
+    try:
+        return _main(argv, stdout, stderr)
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        err = stderr if stderr is not None else sys.stderr
+        try:
+            err.write(f"envelope: internal error: {type(exc).__name__}: {text}\n")
+        except Exception:
+            pass  # stderr is closed or full; the exit code still counts
+        return 2
+
+
+def _main(
+    argv: Optional[List[str]],
+    stdout: Optional[TextIO],
+    stderr: Optional[TextIO],
 ) -> int:
     stdout = stdout if stdout is not None else sys.stdout
     stderr = stderr if stderr is not None else sys.stderr

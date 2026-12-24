@@ -12,7 +12,8 @@ Return codes:
 - 0 clean / success
 - 1 verify finds non-blocking defects (MEDIUM, LOW)
 - 2 verify finds any HIGH defect, OR unreadable or missing input,
-      OR caller error, OR append refuses a damaged ledger
+      OR caller error, OR append refuses a damaged ledger, OR an
+      internal error
 - ``--help`` returns 0; unknown flag returns 2; ``--version``
   returns 0.
 """
@@ -36,6 +37,24 @@ def main(
     argv: Optional[List[str]] = None,
     stdout: Optional[TextIO] = None,
     stderr: Optional[TextIO] = None,
+) -> int:
+    """Run the command. A crash exits with 2, because 1 means "warnings only"."""
+    try:
+        return _main(argv, stdout, stderr)
+    except Exception as exc:
+        text = ascii(str(exc))[1:-1]
+        err = stderr if stderr is not None else sys.stderr
+        try:
+            err.write(f"auditledger: internal error: {type(exc).__name__}: {text}\n")
+        except Exception:
+            pass  # stderr is closed or full; the exit code still counts
+        return 2
+
+
+def _main(
+    argv: Optional[List[str]],
+    stdout: Optional[TextIO],
+    stderr: Optional[TextIO],
 ) -> int:
     stdout = stdout if stdout is not None else sys.stdout
     stderr = stderr if stderr is not None else sys.stderr
@@ -67,9 +86,7 @@ def main(
             return _cmd_digest(args, stdout, stderr)
         if args.command == "head":
             return _cmd_head(args, stdout, stderr)
-    except (LedgerError, OSError, RecursionError) as e:
-        # RecursionError: head prints with indentation, which cannot
-        # nest as deeply as the parser.
+    except (LedgerError, OSError) as e:
         stderr.write(f"auditledger: {ascii_safe(str(e))}\n")
         return 2
 

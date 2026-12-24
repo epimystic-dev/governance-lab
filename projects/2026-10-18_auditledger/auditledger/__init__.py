@@ -37,7 +37,7 @@ from .rules import ALL_RULES
 from .ledger import Ledger, append, verify, digest, head, init
 
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 
 __all__ = [

@@ -45,9 +45,9 @@ Return codes:
 
 - `0` clean
 - `1` MEDIUM findings only
-- `2` any HIGH finding, structural failure, unreadable input, or usage error
+- `2` any HIGH finding, structural failure, unreadable input, usage error, or internal error
 
-Input is unreadable when it is not UTF-8 JSON, when it is nested too deeply to parse, or when
+Input is unreadable when it is not UTF-8 JSON, when it is nested more than 256 levels deep, or when
 it holds a whole number with more digits than Python converts. A UTF-8 byte order mark at the
 start of the file is accepted.
 
@@ -235,7 +235,8 @@ What this does:
 - Validates bundle shape (list of entries or object with `entries`, each entry has `id`
   and `trust_label`, text fields hold text, no object repeats a key).
 - Flags seventeen named cross-field inconsistencies by rule id.
-- Prints an ASCII-safe text report (non-ASCII rendered as `<U+XXXX>`) or a JSON report.
+- Prints an ASCII-safe text report or a JSON report. In the text report every character
+  outside printable ASCII is rendered as `<U+XXXX>`, including line breaks and tabs.
 
 What this does not do:
 
@@ -263,6 +264,18 @@ False-positive modes:
 - `TL-016` fires on characters that are legitimate in some text: the joiners U+200C and
   U+200D occur in Persian and in emoji, and U+FE0F in emoji.
 - `TL-017` fires on a scheme of the host's own that the linter does not know.
+
+## Changes in 0.2.1
+
+- A line break or a tab in the bundle is shown as `<U+000A>` or `<U+0009>` in the text report,
+  also inside a list or an object where text belongs. Before, an `id` could add lines of its
+  own to the report, such as a false verdict.
+- JSON nested more than 256 levels deep is refused with rc 2 on every Python version. Before,
+  the limit was that of the running Python.
+- An internal error returns 2 with one line on stderr. Before, it returned 1, the code for
+  MEDIUM findings.
+- Building from source needs setuptools 77.0.3 or later: the licence is declared in the form
+  that replaces the one setuptools has deprecated.
 
 ## Changes in 0.2.0
 

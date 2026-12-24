@@ -41,7 +41,7 @@ Verify return codes:
 - `0` clean
 - `1` MEDIUM / LOW defects (shape only; chain still verifies cryptographically)
 - `2` any HIGH defect (chain broken, missing field, bad JSON, bad UTF-8, anchor not
-  met), missing or unreadable file, unknown rule id, malformed anchor
+  met), missing or unreadable file, unknown rule id, malformed anchor, internal error
 
 Append / init return codes:
 
@@ -50,7 +50,8 @@ Append / init return codes:
   payload, bad timestamp, ledger already exists), or `append` found no ledger or a
   damaged one
 
-`digest` and `head` return `0`, or `2` for a missing file or a damaged last row.
+`digest` and `head` return `0`, or `2` for a missing file or a damaged last row. An
+internal error returns `2` in every command.
 
 Flags:
 
@@ -136,7 +137,7 @@ Every row is one JSON object per line, UTF-8, with fixed fields:
 | `seq` | integer | zero-based, strictly `+1` per row |
 | `ts` | string | RFC3339 UTC timestamp (`2026-10-18T09:30:00.000000Z`) |
 | `kind` | string | user-defined row-kind tag |
-| `payload` | any | arbitrary JSON-serialisable value |
+| `payload` | any | arbitrary JSON-serialisable value, nested at most 255 levels deep |
 | `prev` | string | hex SHA-256 of previous row's `hash`; 64 zeros for seq=0 |
 | `hash` | string | hex SHA-256 of canonical({seq, ts, kind, payload, prev}) |
 
@@ -191,8 +192,9 @@ What this does:
   localised to the sequence number and the line number.
 - Compares the ledger with an anchor you kept, so that missing newest rows and a
   rebuilt chain are found.
-- Prints an ASCII-safe text report (non-ASCII rendered as `<U+XXXX>`) or a JSON
-  report.
+- Prints an ASCII-safe text report or a JSON report. In the text report every
+  character outside printable ASCII is rendered as `<U+XXXX>`, including line breaks
+  and tabs.
 
 What this does not do:
 
@@ -211,9 +213,11 @@ What this does not do:
   **audit substrate for agent systems**, never as a new cryptographic primitive.
 - Does not report a carriage return directly before a line feed, because Windows
   checkouts add it.
-- Does not set its own limit on nesting or on the length of integers. It uses the
-  running Python's, and a line beyond it is `AL-001`. The nesting limit differs
-  between Python versions, from about 1,000 levels upwards.
+- Does not accept a row nested more than 256 levels deep; the row itself is the first
+  level. `append` refuses it and `verify` reports it as `AL-001`. The number is fixed so
+  that a ledger gets the same answer on every Python version.
+- Does not set its own limit on the length of integers. It uses the running Python's,
+  and a line beyond it is `AL-001`.
 - Does not certify safety or correctness of the system that wrote the ledger. A
   clean verify is **origin-valid, content-unverified**, never **verified-safe**.
 
@@ -231,6 +235,21 @@ False-positive modes:
   time of writing, or when its clock was corrected.
 
 Use `--disable` for a rule that does not suit your ledger.
+
+## Changes in 0.2.1
+
+- A row may be nested 256 levels deep. Before, the limit was that of the running Python.
+  A ledger with a deeper row, which 0.2.0 could write, now fails with `AL-001`.
+- A line break or a tab in the ledger is shown as `<U+000A>` or `<U+0009>` in the text
+  report. Before, a field name could add lines of its own to the report, such as a false
+  verdict.
+- Messages quote text as it stands in the ledger, so the report shows an invisible
+  character as `<U+200B>` and no longer as the Python escape `\u200b`.
+- An internal error returns `2` with one line on stderr. Before, it returned `1`, the
+  code for MEDIUM or LOW defects.
+- Building from source needs setuptools 77.0.3 or later: the licence is declared in the
+  form that replaces the one setuptools has deprecated.
+- The row format and the hashes are unchanged.
 
 ## Changes in 0.2.0
 

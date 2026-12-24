@@ -470,7 +470,7 @@ def scan(envelope: Any) -> ScanResult:
     ts = envelope.get("timestamp")
     if isinstance(ts, str) and _TIMESTAMP_RE.fullmatch(ts) is None:
         findings.append(_hit("ENV-009",
-                             f"timestamp {ts!r} is not RFC3339-shaped",
+                             f"timestamp '{ts}' is not RFC3339-shaped",
                              "timestamp"))
 
     # ENV-010
@@ -498,12 +498,12 @@ def scan(envelope: Any) -> ScanResult:
                     f"valid evidence index",
                     f"findings/{i}/evidence_refs"))
             elif not isinstance(r, int) or r < 0 or r >= len(evidence):
-                # reprlib stops at a fixed depth; repr() of a deeply
+                # _BRIEF stops at a fixed depth; repr() of a deeply
                 # nested value can raise RecursionError.
                 findings.append(_hit(
                     "ENV-011",
                     f"finding[{i}].evidence_refs contains "
-                    f"out-of-range index {reprlib.repr(r)} "
+                    f"out-of-range index {_BRIEF.repr(r)} "
                     f"(evidence length {len(evidence)})",
                     f"findings/{i}/evidence_refs"))
 
@@ -511,7 +511,7 @@ def scan(envelope: Any) -> ScanResult:
     if (isinstance(envelope_version, str)
             and envelope_version not in _KNOWN_VERSIONS):
         findings.append(_hit("ENV-012",
-                             f"envelope_version={envelope_version!r} is not "
+                             f"envelope_version='{envelope_version}' is not "
                              "recognised by this validator "
                              f"(known: {sorted(_KNOWN_VERSIONS)})",
                              "envelope_version"))
@@ -551,7 +551,7 @@ def scan(envelope: Any) -> ScanResult:
     # ENV-018
     if checker_run and is_self_role(checker_role):
         findings.append(_hit("ENV-018",
-                             f"self_audit.checker_role={checker_role!r} "
+                             f"self_audit.checker_role='{checker_role}' "
                              "names the maker; a maker cannot check its "
                              "own work",
                              "self_audit"))
@@ -571,6 +571,20 @@ def scan(envelope: Any) -> ScanResult:
                              "findings"))
 
     return ScanResult(findings=findings, verdict=rollup(findings))
+
+
+class _Brief(reprlib.Repr):
+    """Shortens a value for a message. Text keeps its characters, where
+    repr() would escape them, so that ascii_safe() can show them.
+    """
+
+    def repr_str(self, x, level):
+        if len(x) + 2 > self.maxstring:
+            x = x[:12] + "..." + x[-13:]
+        return f"'{x}'"
+
+
+_BRIEF = _Brief()
 
 
 def _hit(rule_id: str, message: str, where: str) -> Finding:

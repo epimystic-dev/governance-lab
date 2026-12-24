@@ -311,6 +311,20 @@ _IDENTIFYING_FIELDS = (
 )
 
 
+def _plain(value: Any) -> str:
+    """repr() of a JSON value, except that text keeps its characters.
+    repr() would escape them, and ascii_safe() could not show them.
+    """
+    if isinstance(value, str):
+        return f"'{value}'"
+    if isinstance(value, list):
+        return "[" + ", ".join(map(_plain, value)) + "]"
+    if isinstance(value, dict):
+        return "{" + ", ".join(
+            f"{_plain(k)}: {_plain(v)}" for k, v in value.items()) + "}"
+    return repr(value)
+
+
 def _q(value: Any) -> str:
     """Quote a value for a rule message without Python repr-escaping.
 
@@ -326,6 +340,8 @@ def _q(value: Any) -> str:
     try:
         if isinstance(value, (int, float)):
             return str(value)
+        if isinstance(value, (list, dict)):
+            return "'" + _plain(value) + "'"
         return "'" + str(value) + "'"
     except (ValueError, RecursionError):
         # A number with too many digits, or a list nested too deeply.

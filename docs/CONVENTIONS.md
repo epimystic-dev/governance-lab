@@ -35,7 +35,9 @@ This page is what CI and the publish gate hold a project to.
 - `tests/test_shared_contract.py` locks the invariants above for CLI kinds.
 - Plain ASCII punctuation in prose and code. Non-ASCII that a tool must handle lives in
   fixtures as escapes, never as raw characters, and the text report renders any non-ASCII
-  it echoes as `<U+XXXX>`.
+  it echoes as `<U+XXXX>`, including line breaks and tabs.
+- Examples that combine a download with a shell, a decoder with a shell, or a write to
+  credential or start-up files are never stored as files. Tests put them together in memory.
 - No vendor, product, operator or internal names. Authorship is credited to a human-machine
   hybrid intelligence.
 - A README with an honest scope section: what the tool does, what it does not do, and its

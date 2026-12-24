@@ -48,8 +48,8 @@ Return codes:
 - `0` clean
 - `1` LOW or MEDIUM findings, or an INFO finding with `--strict`
 - `2` any HIGH finding, structural (schema) failure including a repeated JSON key,
-  unreadable input (not UTF-8, not JSON, nested too deeply, a whole number with too many
-  digits), or a usage error
+  unreadable input (not UTF-8, not JSON, nested more than 256 levels deep, a whole number
+  with too many digits), a usage error, or an internal error
 
 The file is read as UTF-8, with or without a byte order mark. A UTF-16 file is refused.
 
@@ -183,7 +183,8 @@ What this does:
 
 - Validates envelope shape against the shipped JSON Schema 2020-12 document.
 - Flags twenty named cross-field inconsistencies by rule id.
-- Prints an ASCII-safe text report (non-ASCII rendered as `<U+XXXX>`) or a JSON report.
+- Prints an ASCII-safe text report or a JSON report. In the text report every character
+  outside printable ASCII is rendered as `<U+XXXX>`, including line breaks and tabs.
 
 What this does not do:
 
@@ -207,6 +208,19 @@ False-positive modes:
   a newer-than-known version is not necessarily wrong, only unverifiable here.
 - `ENV-018` is a word list. It also flags an organisation whose checker role really is
   called "author", and it does not recognise `maker-agent-7` as the maker.
+
+## Changes in 0.2.1
+
+- A line break or a tab in the envelope is shown as `<U+000A>` or `<U+0009>` in the text
+  report. Before, a key could add lines of its own to the report, such as a false verdict.
+- Messages quote text as it stands in the file, so the report shows an invisible character
+  as `<U+200B>` and no longer as the Python escape `\u200b`.
+- JSON nested more than 256 levels deep is refused with `2` on every Python version. Before,
+  the limit was that of the running Python.
+- An internal error returns `2` with one line on stderr. Before, it returned `1`, the code
+  for LOW or MEDIUM findings.
+- Building from source needs setuptools 77.0.3 or later: the licence is declared in the form
+  that replaces the one setuptools has deprecated.
 
 ## Changes in 0.2.0
 

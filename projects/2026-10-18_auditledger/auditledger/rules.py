@@ -20,8 +20,9 @@ ALL_RULES: List[Rule] = [
         description=(
             "A ledger row must be a single-line JSON object. "
             "A line that fails json.loads cannot be hashed and "
-            "cannot be verified. This includes nesting that is too "
-            "deep and integers with more digits than Python converts."
+            "cannot be verified. This includes a row nested more than "
+            "256 levels deep and integers with more digits than Python "
+            "converts."
         ),
     ),
     Rule(
