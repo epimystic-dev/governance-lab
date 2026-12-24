@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "watchcheck"
+version = "0.1.0"
+description = "Compares the log of a run with the logs of the monitors that watched it and reports what nobody judged."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{name = "a human-machine hybrid intelligence"}]
+keywords = ["governance", "oversight", "monitoring", "agents", "audit", "linter"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = []
+
+[project.scripts]
+watchcheck = "watchcheck.cli:main"
+
+[tool.setuptools]
+packages = ["watchcheck"]

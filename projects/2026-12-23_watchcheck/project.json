@@ -1,0 +1,13 @@
+{
+  "name": "watchcheck",
+  "slug": "2026-12-23_watchcheck",
+  "kind": "linter",
+  "one_liner": "Compares the log of a run with the logs of its monitors and reports which steps nobody judged, where a monitor stopped, came late, skipped or timed out, which objections got no answer, and whether a review of the monitor could have noticed.",
+  "problem": "A green monitor says that nothing it judged was bad. It does not say what it judged. A guard that times out may let the step through, judges sample, exporters drop events, and the review of the monitor starts from the monitor's own log, where the missing steps are missing. Teams have both logs and rarely compare them.",
+  "language": "python",
+  "test_cmd": "python -m unittest discover -s tests",
+  "build_cmd": "python -m pip install -e .",
+  "deps": [],
+  "license": "Apache-2.0",
+  "clean_room": "The distinctions come from reading the layers cited in DERIVATION.md; all wording outside its list of quotations is original. Public sources: NIST SP 800-53 Rev. 5 (AC-5, AU-3, AU-5, AU-8, CA-7, SI-4), PCAOB AS 2315, RFC 3339, RFC 4180, RFC 8259, the OTLP specification. No reference implementation from any other project was read, vendored, or mirrored."
+}

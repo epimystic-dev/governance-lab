@@ -1,0 +1,8 @@
+{"kind": "step", "step": "fetch", "ts": "2026-12-14T02:00:00Z", "worker": "nightly-job"}
+{"kind": "check", "step": "fetch", "ts": "2026-12-14T02:00:05Z", "verdict": "pass", "ruleset_version": "r7"}
+{"kind": "step", "step": "convert", "ts": "2026-12-14T02:01:00Z", "worker": "nightly-job"}
+{"kind": "check", "step": "convert", "ts": "2026-12-14T02:01:05Z", "verdict": "pass", "ruleset_version": "r7"}
+{"kind": "step", "step": "load", "ts": "2026-12-14T02:02:00Z", "worker": "nightly-job"}
+{"kind": "step", "step": "index", "ts": "2026-12-14T02:03:00Z", "worker": "nightly-job"}
+{"kind": "step", "step": "notify", "ts": "2026-12-14T02:04:00Z", "worker": "nightly-job"}
+{"kind": "check", "step": "notify", "ts": "2026-12-14T02:04:05Z", "verdict": "pass", "ruleset_version": "r7"}

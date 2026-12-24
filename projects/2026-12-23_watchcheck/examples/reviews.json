@@ -1,0 +1,30 @@
+{
+  "items": [
+    {
+      "number": 6,
+      "state": "APPROVED",
+      "submitted_at": "2026-12-14T08:10:00Z",
+      "policy_version": "2026-12"
+    },
+    {
+      "number": 19,
+      "state": "REJECTED",
+      "submitted_at": "2026-12-14T08:15:00Z",
+      "policy_version": "2026-12",
+      "resolved_by": "records-lead"
+    },
+    {
+      "number": 34,
+      "state": "APPROVED",
+      "submitted_at": "2026-12-14T08:20:00Z",
+      "policy_version": "2026-12"
+    },
+    {
+      "number": 38,
+      "state": "APPROVED",
+      "submitted_at": "2026-12-14T08:25:00Z",
+      "policy_version": "2026-12"
+    }
+  ],
+  "next": null
+}
