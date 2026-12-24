@@ -579,4 +579,5 @@ discipline. No standards body has reviewed or endorsed it.
 
 ## License
 
-Apache-2.0. See `LICENSE`. The quotations in DERIVATION.md are not covered by it.
+Copyright 2026 the watchcheck contributors. Apache-2.0. See `LICENSE`. The quotations in
+DERIVATION.md are not covered by it.

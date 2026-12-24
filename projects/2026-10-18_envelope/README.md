@@ -252,4 +252,4 @@ authors of either paper, any named platform, or any standards body.
 
 ## License
 
-Apache-2.0. See `LICENSE`.
+Copyright 2026 the envelope contributors. Apache-2.0. See `LICENSE`.

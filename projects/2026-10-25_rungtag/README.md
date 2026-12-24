@@ -308,4 +308,4 @@ the FaithCoT-Bench benchmark, or any standards body.
 
 ## License
 
-Apache-2.0. See `LICENSE`.
+Copyright 2026 the rungtag contributors. Apache-2.0. See `LICENSE`.

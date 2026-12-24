@@ -283,4 +283,4 @@ or any standards body.
 
 ## License
 
-Apache-2.0. See `LICENSE`.
+Copyright 2026 the auditledger contributors. Apache-2.0. See `LICENSE`.
