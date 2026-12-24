@@ -106,9 +106,16 @@ may be written in any case (`Tag:`). Content begins at the first blank line or a
 non-header line.
 
 A `## ` or `---BLOCK---` line inside a closed fenced code block is quoted text and starts no
-block. A fence opens with up to three spaces and at least three backticks or tildes, and
-closes with at least as many of the same character. A fence that is never closed hides
-nothing.
+block. A fence opens with up to three spaces and at least three backticks or tildes. The
+next line that holds nothing but a fence of the same character, at least as long, closes it.
+A fence that is never closed hides nothing.
+
+An answer that was cut off leaves its fence open. So a line of this kind always starts a
+block, even in a fence, if a `checker:`, `checker_role:` or `checks:` header or a tag of this
+convention stands below it. Such a tag begins with `(` or, after any quotes, underscores or
+other marks, with `normal`, `reasoning`, `iterated` or `rung-N`. And where the fences of a
+text can be paired in more than one way, a line counts as quoted only if each way that the
+tool tries says so.
 
 Tag strings have the form:
 
@@ -148,11 +155,13 @@ checks: Analysis
 ```
 
 `checks: ITEM(, ITEM)*` takes exact block titles or `block[N]`, the zero-based number that
-findings show. A title that contains a comma can be given only as `block[N]`. The listed
+findings show. A title is safer than a number counted by hand, because a quoted block with a
+tag has a number too. A title that contains a comma can be given only as `block[N]`. The listed
 block may come before or after the review. A title that several blocks share stands for all
 of them, and `RT-011` reports it. A block cannot check itself.
 
-A checker counts only for the blocks it lists. These values, in any case, name nobody:
+A checker counts for the block that names it and for the blocks that it lists. These values,
+in any case, name nobody:
 `none`, `null`, `n/a`, `na`, `-`, `tbd`, `?`, `unknown`, and a value that shows nothing on
 screen. These name the maker and not a checker: `maker`, `self`, `author`, `worker`, `same`,
 `me`.
@@ -171,7 +180,7 @@ screen. These name the maker and not a checker: `maker`, `self`, `author`, `work
 | `RT-008` | MEDIUM | unknown primary token |
 | `RT-009` | MEDIUM | `iterated` present without `reasoning` in the same tuple |
 | `RT-010` | MEDIUM | `normal` combined with `reasoning` / `iterated` / `reasoning-iterated` |
-| `RT-011` | MEDIUM | checker not tied to the block it checked: a `checks:` item that matches no block, several blocks or its own block; `checks:` without a checker; a checker header with neither a tag nor `checks:` |
+| `RT-011` | MEDIUM | checker not tied to the block it checked: a `checks:` item that matches no block, several blocks or its own block; `checks:` without a checker; a `checker:` or `checker_role:` header with neither a tag nor `checks:` |
 | `RT-012` | HIGH | the maker (`self`, `maker`, ...) is named as the checker, on a block with an iterated tag or `checks:` |
 | `RT-013` | MEDIUM | a header or delimiter line contains a character that some programs show as a line break (vertical tab, form feed, U+001C to U+001E, U+0085, U+2028, U+2029) |
 
@@ -180,7 +189,8 @@ The rules about tags look at every `tag:` header of a block, not only at the fir
 `RT-013` is there because one line can look like two. Only LF, CRLF and CR end a line here,
 so `tag: (iterated)<U+2028>checker: x` is one malformed tag and names no checker. The rule
 also fires when such a character keeps a heading or header from standing at the start of its
-line.
+line. At the very end of a heading or `---BLOCK---` line it hides nothing and is not
+reported.
 
 Rule bodies live in `rungtag/rules.py`; the registry is `rungtag.ALL_RULES`.
 
@@ -214,8 +224,14 @@ What this does not do:
   catches the easy inconsistencies before anyone has to run a benchmark.
 - Does not render markdown or process its full syntax; apart from fenced code
   blocks it reads lines and matches a small set of regular expressions.
-- Cannot tell where a code fence that was left open should have ended. The next fence line closes it, so
-  after a truncated answer the heading of the next block can count as quoted text.
+- Cannot always tell which fence lines belong together: after an answer that was cut off,
+  with a stray fence line, with a fence inside a fence of the same length, in a transcript
+  that is wrapped whole in a fence, or, rarely, in a list, after a fence that opens on the
+  line of the list marker or closes with four or more spaces in front. Any number of headings without a tag below such a place can then count as quoted
+  text, and `RT-001` does not report them.
+- Cannot tell a quoted review from a real one. A review form in a code fence that has a
+  `checker:` or `checker_role:` header vouches for the blocks it names in `checks:`, even if
+  nobody filled it in. Indent the lines of the form by four spaces; then they are plain text.
 - Does not translate findings into enforcement actions. That belongs to a policy
   engine; this project is the shape and the discipline it enforces, not the gate.
 
@@ -223,11 +239,24 @@ False-positive modes:
 
 - `RT-001` fires on any untagged block above the substantive threshold. A caller
   with a different convention (e.g. tag-at-footer) should either reshape the
-  transcript or `--disable RT-001`.
+  transcript or `--disable RT-001`. Quoted words count too, so a short section with a long
+  code example can be reported.
 - `RT-005` uses a word-count heuristic; a dense technical block below the trivial
   threshold tagged `reasoning` is a false positive. Tune `--trivial`.
 - `RT-011` fires when a block opens with a line such as `Checks: 12 passed` that was never
   meant as a header. Put an ordinary line in front of it, or a blank line after the headers.
+- `Tag: v1.2.0` or `Checker: please see below` in the first lines of a section are read as
+  headers (`RT-003`, `RT-011`).
+- A quoted block with a tag or a checker header is checked like any other. That includes
+  settings such as `Checks:` or `checker:` below a `## ` comment. A reviewer who quotes the
+  reviewed block gives its title to two blocks (`RT-011`), and a review that names the block by
+  number leaves the copy without a checker (`RT-002`). Indenting the quoted lines by four
+  spaces helps here too.
+- A `## ` line in a closed fence can start a block whenever the fence lines of the text can be
+  paired in another way too. That is so if a block with a tag or a checker header is quoted in
+  the same fence or above it, if an answer above it was cut off, if the fence or one above it is indented and names no
+  language, or if a fence above it opens on the line of a list marker. Indenting the `## `
+  line by four spaces helps here too.
 - `RT-012` fires on a reviewer whose role really is called "author" or "worker".
 - `RT-013` fires on a form feed in front of a heading, as left by some page-based exports.
 
@@ -240,15 +269,25 @@ block without a checker of its own gives `RT-002` and rc 2.
 - New header `checks:` and new rules `RT-011`, `RT-012` and `RT-013`.
 - A checker such as `none` or an invisible character names nobody (`RT-002`), and `self` or
   `maker` is refused (`RT-012`).
+- A rung that is repeated in one tag gives one `RT-004`, not one for each time.
 - A second `tag:` header is checked like the first. `RT-006` is MEDIUM instead of LOW; the
   return code stays 1.
-- A byte order mark, `Tag:` in any case, and headings quoted in a closed fenced code block no
-  longer cause findings.
+- `Tag:`, `Checker:` and `Checker_role:` are headers in any case. A tag written that way no
+  longer counts as missing, and it is checked, so a line such as `Tag: v1.2.0` can give
+  `RT-003`.
+- A byte order mark no longer causes findings.
+- A heading without a tag in a closed fenced code block starts no block, apart from the cases
+  under "Honest scope". The quoted words now count for the section around them, which can give
+  `RT-001`.
 - Lines end at LF, CRLF and CR only.
 - `load_path()` is new and raises when the file cannot be read.
 - The text report shows line breaks and tabs from the input as `<U+000A>` and `<U+0009>`.
 - An internal error, a file that cannot be opened and an unknown rule id for `--disable` give
-  rc 2. `--strict` now has an effect, on INFO findings.
+  rc 2. An internal error does so even when stderr is closed or cannot be written. A report
+  that stdout does not take is an internal error too.
+  `--strict` now has an effect, on INFO findings.
+- Building from source needs setuptools 77.0.3 or later: the licence is declared in the
+  form that replaces the one setuptools has deprecated.
 
 ## How it is made
 

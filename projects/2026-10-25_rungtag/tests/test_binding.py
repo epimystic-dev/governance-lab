@@ -244,9 +244,25 @@ class HiddenLineBreak(unittest.TestCase):
         text = iterated("a", "checker: self\u2028checker: bob")
         self.assertEqual(found(text), [("RT-002", 0), ("RT-013", 0)])
 
+    def test_break_next_to_the_colon_of_a_header(self):
+        # The parts are no header, but the whole line is read as one.
+        for ch in BREAKS:
+            for line in ("checker:%sbob", "checker: %sbob", "checker%s: bob"):
+                self.assertEqual(found(iterated("a", line % ch)),
+                                 [("RT-013", 0)], ascii((line, ch)))
+            for line in ("tag:%s(normal)", "tag%s: (normal)"):
+                self.assertEqual(found(block("a", line % ch)),
+                                 [("RT-013", 0)], ascii((line, ch)))
+
     def test_break_at_the_end_of_a_header(self):
         text = iterated("a", "checker: bob\u2028")
         self.assertEqual(found(text), [("RT-013", 0)])
+
+    def test_break_at_the_end_of_a_delimiter_hides_nothing(self):
+        for line in ("## b", "---BLOCK---"):
+            for ch in BREAKS:
+                text = line + ch + "\ntag: (normal)\n\nshort note\n"
+                self.assertEqual(found(text), [], ascii((line, ch)))
 
     def test_break_in_front_of_a_header_or_a_heading(self):
         # The line is not read as a header or a heading, and the report
@@ -267,6 +283,17 @@ class HiddenLineBreak(unittest.TestCase):
             text = "## a\n%s\u2028tag: (reasoning-iterated)\n\nshort\n" % before
             self.assertEqual(found(text), [("RT-013", 0)], repr(before))
 
+    def test_break_below_a_cut_fence_is_reported(self):
+        for ch in BREAKS:
+            for lines in ("## b" + ch + "tag: (reasoning-iterated)",
+                          ch + "## b\ntag: (reasoning-iterated)",
+                          "```" + ch + "## b\ntag: (reasoning-iterated)",
+                          "## b\n" + ch + "tag: (reasoning-iterated)",
+                          "##" + ch + "b\n" + ch + "tag: (reasoning-iterated)"):
+                text = ("## a\ntag: (normal)\n\n```python\nx\n\n" + lines
+                        + "\n\nshort note\n\n```\nls\n```\n")
+                self.assertIn("RT-013", scan_rule_ids(text), ascii(lines))
+
     def test_report_names_line_and_character(self):
         text = "\n## a\ntag: (normal)\x0b\n" + BODY
         hit, = scan(text).findings
@@ -281,7 +308,22 @@ class HiddenLineBreak(unittest.TestCase):
         self.assertEqual(found(text), [])
 
 
+class QuotedReview(unittest.TestCase):
+    def test_form_indented_by_four_spaces_vouches_for_nobody(self):
+        # The advice of the README.
+        form = ("## Review", "checker: <your name>", "checks: Analysis")
+        for indent, expected in (("", []), ("    ", [("RT-002", 0)])):
+            quoted = "".join(indent + line + "\n" for line in form)
+            text = iterated("Analysis") + "```\n" + quoted + "```\n"
+            self.assertEqual(found(text), expected, repr(indent))
+
+
 class ManyBlocks(unittest.TestCase):
+    def test_lines_that_are_header_and_delimiter_stay_fast(self):
+        # In quadratic time this takes hours.
+        text = "tag: v1\x0c## b\n" * 50000
+        self.assertEqual(scan_rule_ids(text).count("RT-013"), 50000)
+
     def test_large_file_with_one_shared_title(self):
         # 20,000 checkers that all list the same 20,000 blocks must not
         # take 400 million steps.

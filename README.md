@@ -38,7 +38,7 @@ Each folder has its own README, tests and LICENSE; click through for install and
 | [`rungtag`](projects/2026-10-25_rungtag/) | Reasoning-depth-tag linter for text streams: splits transcripts into blocks, parses `(TOKEN(, TOKEN)*)` tags, and flags substantive untagged blocks, iterated tags with no checker named, Pearl-ladder rung dimensions claimed without the base they extend, and overclaims on short blocks. | honesty |
 | [`watchcheck`](projects/2026-12-23_watchcheck/) | Compares the log of a run with the logs of the monitors that watched it: fifteen rules that report steps nobody judged, a monitor that stopped, came late, skipped or timed out, objections without an answer, and a review of the monitor that could not have noticed. Reads JSON Lines, JSON and CSV as they are. | oversight |
 
-*The radar publishes weekly.*
+*Radar entries are dated files in [research-radar/](research-radar/).*
 
 ## How it is made (and what that means)
 

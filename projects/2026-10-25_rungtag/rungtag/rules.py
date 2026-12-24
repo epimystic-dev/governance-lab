@@ -429,7 +429,8 @@ def scan(
                 ))
 
             # RT-004: rung dimension without required base.
-            for r in pt.rungs:
+            # Once per rung: each message lists every token of the tag.
+            for r in dict.fromkeys(pt.rungs):
                 required = RUNG_REQUIRES.get(r, frozenset())
                 if required and not any(t in pt.tokens for t in required):
                     findings.append(_hit(

@@ -140,6 +140,67 @@ class FencedCode(unittest.TestCase):
             self._titles("````", "## b", "```", "## no", "```", "## c"),
             ["a", "b", "c"])
 
+    def test_a_tagged_block_below_a_cut_fence_is_read(self):
+        # The quoted "## no" may start a block too. Nothing in the text
+        # tells it from a real heading after a properly closed example,
+        # and hiding that one would lose findings.
+        block = ("## %s", "tag: (reasoning)", "", "x", "```", "## no", "y", "```")
+        blocks = [line % i if "%s" in line else line for i in "bcd" for line in block]
+        for cut in (("```",), ("```markdown", "```python", "x = 1", "```", "```"),
+                    ("~~~", "```")):
+            for tag in ("tag: (reasoning)", "Tag: reasoning", "checker: bob", "checks: a"):
+                changed = [tag if line.startswith("tag:") else line for line in blocks]
+                with self.subTest(cut=cut, tag=tag):
+                    titles = self._titles("x", *cut, *changed)
+                    self.assertEqual([t for t in titles if t != "no"], ["a", "b", "c", "d"])
+
+    def test_the_end_of_a_fence_around_a_tagged_block_opens_nothing(self):
+        example = ("```", "## form", "tag: (reasoning)", "", "x", "```")
+        self.assertEqual(
+            self._titles(*example, "## b", *example, "## c", "```", "ls", "```"),
+            ["a", "form", "b", "form", "c"])
+
+    def test_a_fence_on_the_line_of_a_list_marker(self):
+        for item in ("- ```bash", "1. ```bash", "* ~~~"):
+            end = "  " + item.split()[1][:3]
+            self.assertEqual(
+                self._titles(item, "  x", end, "## b", end[2:], "ls", end[2:]),
+                ["a", "b"], item)
+
+    def test_an_indented_fence_closed_without_indent(self):
+        self.assertEqual(
+            self._titles("  ```", "  x", "```", "## b", "```", "ls", "```"),
+            ["a", "b"])
+
+    def test_any_blank_may_follow_a_closing_fence(self):
+        for blank in "\u00a0\x0c\u2028\u3000":
+            self.assertEqual(
+                self._titles("```", "x", "```" + blank, "## b", "```", "ls", "```"),
+                ["a", "b"], ascii(blank))
+            # The same line inside a fence that is closed further down.
+            self.assertEqual(
+                self._titles("```", "x", "```" + blank, "y", "```", "## b",
+                             "```", "ls", "```"),
+                ["a", "b"], ascii(blank))
+
+    def test_odd_tags_below_a_cut_fence(self):
+        for tag in ("rung-3", "`(reasoning)`", "'normal'", "**iterated**", "[rung-10]",
+                    "reasoning_iterated", "_reasoning_", "__normal__"):
+            self.assertEqual(
+                self._titles("```python", "x", "## b", "tag: " + tag, "", "y",
+                             "```", "ls", "```"),
+                ["a", "b"], tag)
+
+    def test_a_transcript_in_a_fence_is_read(self):
+        text = "```markdown\n## a\ntag: (normal)\n\nx\n---BLOCK---\n\nchecker: bob\n\ny\n```\n"
+        self.assertEqual([b.title for b in split_blocks(text)], [None, "a", None])
+
+    def test_settings_in_a_fence_are_no_block(self):
+        for line in ("tag: v1.2.0", "tag: latest", "tag: 'main'", "tag: _main_",
+                     "image: x", ""):
+            self.assertEqual(self._titles("```yaml", "## image", line, "```", "## b"),
+                             ["a", "b"], line)
+
     def test_not_a_fence(self):
         for line in ("    ```", "``", "```code``` inline", "> ```"):
             self.assertEqual(self._titles(line, "## b", line, "## c"),

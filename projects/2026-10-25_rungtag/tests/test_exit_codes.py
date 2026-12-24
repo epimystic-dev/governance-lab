@@ -16,7 +16,7 @@ from unittest import mock
 from tests import support  # noqa: F401
 from tests.support import healthy_text, run_cli
 
-from rungtag import io_utils
+from rungtag import cli, io_utils
 
 
 PKG_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -49,6 +49,91 @@ class Crash(unittest.TestCase):
         self.assertEqual(p.stdout, "")
         self.assertEqual(p.stderr.splitlines(), [
             "rungtag: internal error: RuntimeError: x\\ny"])
+
+    def test_crash_without_a_usable_stderr(self):
+        # Python sets sys.stderr to None if the shell closed it.
+        for before in ("sys.stderr = None",
+                       "sys.stderr.close()",
+                       "sys.stderr = open(sys.executable, 'rb')"):
+            code = (
+                "import sys\n"
+                "from rungtag import cli\n"
+                "def _main(*args, **kwargs):\n"
+                "    raise RuntimeError('x')\n"
+                "cli._main = _main\n"
+                f"{before}\n"
+                "sys.exit(cli.main(['input.md']))\n"
+            )
+            with self.subTest(before):
+                self.assertEqual(_python("-c", code).returncode, 2)
+
+    def test_unreadable_input_when_the_process_cannot_write_stderr(self):
+        # Python flushes its own stderr again at exit; a failure there
+        # would replace the exit code with 120.
+        env = dict(os.environ, PYTHONPATH=PKG_DIR)
+        with open(__file__, "rb") as read_only:
+            r = subprocess.run(
+                [sys.executable, "-m", "rungtag", "nosuch"],
+                stdout=subprocess.DEVNULL, stderr=read_only, env=env,
+                timeout=60)
+        self.assertEqual(r.returncode, 2)
+
+    def test_output_that_the_process_cannot_write(self):
+        # The first two stay in the buffer until the end; the third does
+        # not fit into it.
+        large = (
+            "import sys\n"
+            "from rungtag import cli\n"
+            "def _main(*args, **kwargs):\n"
+            "    sys.stdout.write('x' * 100000)\n"
+            "    return 0\n"
+            "cli._main = _main\n"
+            "sys.exit(cli.main([]))\n"
+        )
+        env = dict(os.environ, PYTHONPATH=PKG_DIR)
+        env.pop("PYTHONUNBUFFERED", None)  # argparse hides the error of --help
+        for args in (("-m", "rungtag", "--print-rules"),
+                     ("-m", "rungtag", "--help"), ("-c", large)):
+            with self.subTest(args), open(__file__, "rb") as read_only:
+                r = subprocess.run(
+                    [sys.executable, *args], stdout=read_only,
+                    stderr=subprocess.PIPE, text=True, env=env, timeout=60)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertTrue(r.stderr.startswith(
+                    "rungtag: internal error: OSError: "), r.stderr)
+                self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)
+
+    def test_usage_error_when_the_process_cannot_write_stderr(self):
+        # argparse ignores that its message could not be written.
+        env = dict(os.environ, PYTHONPATH=PKG_DIR)
+        with open(__file__, "rb") as read_only:
+            r = subprocess.run(
+                [sys.executable, "-m", "rungtag", "--bogus"],
+                stdout=subprocess.DEVNULL, stderr=read_only, env=env,
+                timeout=60)
+        self.assertEqual(r.returncode, 2)
+
+    def test_streams_of_the_caller_leave_the_process_streams_alone(self):
+        broken = mock.Mock()
+        broken.flush.side_effect = OSError("full")
+        with mock.patch.object(sys, "stdout", broken), \
+                mock.patch.object(sys, "stderr", broken):
+            rc, out, err = run_cli(["--print-rules"])
+            self.assertIs(sys.stdout, broken)
+            self.assertIs(sys.stderr, broken)
+        self.assertEqual((rc, err), (0, ""))
+        self.assertNotEqual(out, "")
+
+    def test_crash_whose_message_cannot_be_read(self):
+        class Unprintable(Exception):
+            def __str__(self):
+                raise RuntimeError("no text")
+
+        with mock.patch.object(cli, "_main", side_effect=Unprintable):
+            rc, out, err = run_cli([])
+        self.assertEqual((rc, out), (2, ""))
+        self.assertEqual(
+            err, "rungtag: internal error: Unprintable: (no message)\n")
 
     def test_help_and_version_still_return_0(self):
         for flag in ("--help", "--version"):

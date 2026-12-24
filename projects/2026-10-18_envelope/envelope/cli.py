@@ -33,15 +33,38 @@ def main(
 ) -> int:
     """Run the command. A crash exits with 2, because 1 means "warnings only"."""
     try:
-        return _main(argv, stdout, stderr)
+        code = _main(argv, stdout, stderr)
+        if stdout is None and sys.stdout is not None:
+            # A small report is still in the buffer.
+            sys.stdout.flush()
     except Exception as exc:
-        text = ascii(str(exc))[1:-1]
+        code = 2
+        try:
+            text = ascii(str(exc))[1:-1]
+        except Exception:
+            text = "(no message)"
         err = stderr if stderr is not None else sys.stderr
         try:
             err.write(f"envelope: internal error: {type(exc).__name__}: {text}\n")
         except Exception:
-            pass  # stderr is closed or full; the exit code still counts
-        return 2
+            pass  # stderr is closed or full; the exit code still counts.
+    if stdout is None:
+        _drop_if_unwritable("stdout")
+    if stderr is None:
+        _drop_if_unwritable("stderr")
+    return code
+
+
+def _drop_if_unwritable(name: str) -> None:
+    """Set sys.stdout or sys.stderr to None if it cannot be flushed.
+
+    Python flushes both again at exit; a failure there would replace the
+    exit code with 120.
+    """
+    try:
+        getattr(sys, name).flush()
+    except Exception:
+        setattr(sys, name, None)
 
 
 def _main(

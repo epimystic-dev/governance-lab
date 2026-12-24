@@ -218,7 +218,9 @@ False-positive modes:
 - JSON nested more than 256 levels deep is refused with `2` on every Python version. Before,
   the limit was that of the running Python.
 - An internal error returns `2` with one line on stderr. Before, it returned `1`, the code
-  for LOW or MEDIUM findings.
+  for LOW or MEDIUM findings. It returns `2` even when stderr is closed or cannot be written.
+- A report that stdout does not take is an internal error too, and a usage error returns `2`
+  also when stderr cannot be written. Before, both could end with 120.
 - Building from source needs setuptools 77.0.3 or later: the licence is declared in the form
   that replaces the one setuptools has deprecated.
 

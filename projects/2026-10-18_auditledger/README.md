@@ -48,7 +48,8 @@ Append / init return codes:
 - `0` success
 - `2` nothing was written: caller error (invalid JSON payload, repeated key in the
   payload, bad timestamp, ledger already exists), or `append` found no ledger or a
-  damaged one
+  damaged one. One exception: if stdout does not take the confirmation, the row or the
+  new file is already there. Look with `head` before you repeat such a command
 
 `digest` and `head` return `0`, or `2` for a missing file or a damaged last row. An
 internal error returns `2` in every command.
@@ -246,7 +247,10 @@ Use `--disable` for a rule that does not suit your ledger.
 - Messages quote text as it stands in the ledger, so the report shows an invisible
   character as `<U+200B>` and no longer as the Python escape `\u200b`.
 - An internal error returns `2` with one line on stderr. Before, it returned `1`, the
-  code for MEDIUM or LOW defects.
+  code for MEDIUM or LOW defects. It returns `2` even when stderr is closed or cannot be
+  written.
+- Output that stdout does not take is an internal error too, and a usage error returns `2`
+  also when stderr cannot be written. Before, both could end with 120.
 - Building from source needs setuptools 77.0.3 or later: the licence is declared in the
   form that replaces the one setuptools has deprecated.
 - The row format and the hashes are unchanged.

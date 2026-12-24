@@ -35,12 +35,15 @@ Content begins at the first blank line or at the first line that is
 not a header field.
 
 A delimiter inside a fenced code block is quoted text and starts no
-block. A fence that is never closed hides nothing.
+block. A fence that is never closed hides nothing. Where the fences of a
+text can be paired in more than one way, a delimiter counts as quoted only
+if every way says so; ``_quoted_lines`` lists them.
 
 Lines end at LF, CRLF or CR and nowhere else. ``str.splitlines()``
 also splits at the characters in ``LINE_BREAKS``, so one physical line
 could carry both a tag and a checker. A header or delimiter line that
-contains such a character is noted in ``Block.odd_breaks``.
+contains such a character is noted in ``Block.odd_breaks``; at the end of
+a delimiter line it hides nothing and is not noted.
 
 The parser is intentionally minimal. Apart from fences it does not run
 markdown; it reads lines. It does not re-tokenise text; it finds
@@ -84,10 +87,14 @@ _BLOCK_SEP_RE = re.compile(r"^-{3}BLOCK-{3}\s*$")
 _HEADER_RE = re.compile(
     r"^(?ai:(tag|checker|checker_role|checks))\s*:\s*(.+)$")
 _TAG_SHAPE_RE = re.compile(r"^\(([^)]*)\)$")
+# The beginning of a tag of this convention, unlike "tag: v1.2.0".
+_TAG_START_RE = re.compile(
+    r"\(|[\W_]*(?:normal|reasoning|iterated|rung-\d+)(?:\b|_)", re.I)
 
 # A backtick fence with a backtick in its info string is inline code.
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")
 _FENCE_CLOSE_RE = re.compile(r"^ {0,3}(?:`{3,}|~{3,})[ \t]*$")
+_FENCE_BARE_RE = re.compile(r"^ {0,3}(?:`{3,}|~{3,})\s*$")
 
 # What str.splitlines() takes for a line end besides LF, CRLF and CR:
 # vertical tab, form feed, U+001C to U+001E, U+0085, U+2028, U+2029.
@@ -130,8 +137,15 @@ def _split_lines(text: str) -> List[str]:
     return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
-def _fenced_lines(lines: List[str]) -> Set[int]:
-    """Indices of the lines that belong to a closed fenced code block."""
+def _fenced_lines(lines: List[str], lenient: bool) -> Set[int]:
+    """Indices of the lines that belong to a closed fenced code block.
+
+    The strict reading follows the markdown rules. In the lenient one any
+    blank may follow a closing fence, and an indented fence line without
+    a language name opens nothing: it may close a fence that began on the
+    line of a list marker.
+    """
+    closes = _FENCE_BARE_RE if lenient else _FENCE_CLOSE_RE
     # Bottom up, so that each opening line finds its closing line without
     # a search to the end of the text. ``closers`` holds, per character,
     # the (line, length) of the closing lines below, the nearest last;
@@ -144,11 +158,13 @@ def _fenced_lines(lines: List[str]) -> Set[int]:
             continue
         run = m.group(1)
         below = closers[run[0]]
-        for end, length in reversed(below):
-            if length >= len(run):
-                closing[i] = end
-                break
-        if _FENCE_CLOSE_RE.match(lines[i]):
+        bare = closes.match(lines[i])
+        if not (lenient and bare and lines[i][0] == " "):
+            for end, length in reversed(below):
+                if length >= len(run):
+                    closing[i] = end
+                    break
+        if bare:
             while below and below[-1][1] <= len(run):
                 below.pop()
             below.append((i, len(run)))
@@ -167,6 +183,58 @@ def _is_delimiter(line: str) -> bool:
     return bool(_BLOCK_H2_RE.match(line) or _BLOCK_SEP_RE.match(line))
 
 
+def _views(line: str) -> List[str]:
+    """The line itself, and the lines that some programs show for it."""
+    if not LINE_BREAK_RE.search(line):
+        return [line]
+    return [line] + LINE_BREAK_RE.split(line)
+
+
+def _tagged_blocks(lines: List[str]) -> List[int]:
+    """Indices of the delimiters with a tag or checker below them."""
+    found: List[int] = []
+    # Bottom up. For the lines below: does a header area that begins
+    # there, or one that goes on there, hold a tag or checker?
+    begins = goes_on = False
+    for i in range(len(lines) - 1, -1, -1):
+        views = _views(lines[i])
+        headers = [m for m in map(_HEADER_RE.match, views) if m]
+        tagged = any(
+            m.group(1).lower() != "tag" or _TAG_START_RE.match(m.group(2))
+            for m in headers)
+        if (tagged or begins) and any(map(_is_delimiter, views)):
+            found.append(i)
+        if lines[i].strip():
+            begins = goes_on = tagged or (bool(headers) and goes_on)
+        else:
+            goes_on = False
+    found.reverse()
+    return found
+
+
+def _quoted_lines(lines: List[str]) -> Set[int]:
+    """Indices of the lines that every reading puts in a closed code fence.
+
+    An answer that was cut off leaves its fence open, and the fences of
+    the blocks below must not be paired with it. So the text is read in
+    pieces that end where a tagged block begins. But if that block is
+    only quoted, the line that closes the fence around it would open one
+    in its piece, so the text is also read as a whole. Both are done
+    strictly and leniently. A wrong guess can then show a quoted heading,
+    but it takes the same mistake in all four to hide a real one.
+    """
+    begins = _tagged_blocks(lines)
+    quoted = set(range(len(lines)))
+    for lenient in (False, True):
+        pieces: Set[int] = set()
+        for start, end in zip([0] + begins, begins + [len(lines)]):
+            pieces.update(
+                start + i for i in _fenced_lines(lines[start:end], lenient))
+        quoted &= pieces & _fenced_lines(lines, lenient)
+    # With a LINE_BREAKS character in it, the line may open a fence too.
+    return quoted.difference(begins)
+
+
 def _breaks_delimiter(line: str) -> bool:
     """True if a LINE_BREAKS character sits inside a delimiter line, or
     if the line would hold a delimiter were the character a line end."""
@@ -178,9 +246,11 @@ def _breaks_delimiter(line: str) -> bool:
 
 
 def _breaks_header(line: str) -> bool:
-    """The same for a line in the header area of a block."""
+    """True if a line in the header area of a block has a LINE_BREAKS
+    character in it and is a header, or would hold one were the character
+    a line end."""
     return bool(LINE_BREAK_RE.search(line)) and any(
-        _HEADER_RE.match(part) for part in LINE_BREAK_RE.split(line))
+        map(_HEADER_RE.match, _views(line)))
 
 
 def split_blocks(text: str) -> List[Block]:
@@ -190,11 +260,11 @@ def split_blocks(text: str) -> List[Block]:
     unnamed block starting at line 1.
     """
     lines = _split_lines(text)
-    fenced = _fenced_lines(lines)
+    quoted = _quoted_lines(lines)
     starts: List[Tuple[int, Optional[str]]] = []
     odd_lines: List[int] = []
     for i, line in enumerate(lines):
-        if i in fenced:
+        if i in quoted:
             continue
         if _breaks_delimiter(line):
             odd_lines.append(i)

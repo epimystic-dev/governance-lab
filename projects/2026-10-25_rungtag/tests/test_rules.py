@@ -7,6 +7,8 @@ import unittest
 from tests import support  # noqa: F401
 from tests.support import healthy_text, scan_rule_ids
 
+from rungtag import scan
+
 
 class RT001_SubstantiveWithoutTag(unittest.TestCase):
     def test_fires_on_long_untagged_block(self):
@@ -126,6 +128,14 @@ class RT004_RungWithoutBase(unittest.TestCase):
             + ("content so RT-001 does not fire. " * 20)
         )
         self.assertIn("RT-004", scan_rule_ids(text))
+
+    def test_repeated_rung_is_reported_once(self):
+        # Each message lists all tokens, so one finding per repetition
+        # made hundreds of megabytes out of one line.
+        text = "tag: (" + "rung-3, rung-2, " * 5000 + "normal)\n"
+        hits = [f for f in scan(text).findings if f.rule_id == "RT-004"]
+        self.assertEqual([f.message[:23] for f in hits],
+                         ["rung dimension 'rung-3'", "rung dimension 'rung-2'"])
 
     def test_quiet_on_rung1(self):
         text = (
