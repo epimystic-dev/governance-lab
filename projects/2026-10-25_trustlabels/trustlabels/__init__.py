@@ -37,7 +37,7 @@ from .taxonomy import GATES, KNOWN_LABELS, TRANSITIONS
 from .io_utils import load
 
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"
 
 
 def check(bundle):

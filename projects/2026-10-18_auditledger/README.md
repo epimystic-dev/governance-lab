@@ -29,11 +29,20 @@ Python 3.9 or later. No third-party dependencies.
 ```
 python -m pip install -e .
 python -m auditledger init  path/to/ledger.jsonl
-python -m auditledger append  path/to/ledger.jsonl --kind decision \
-     --payload '{"action":"approve"}'
+python -m auditledger append  path/to/ledger.jsonl --kind decision --payload-file payload.json
 python -m auditledger verify  path/to/ledger.jsonl
 python -m auditledger digest  path/to/ledger.jsonl
 python -m auditledger head    path/to/ledger.jsonl
+```
+
+The commands are the same in a POSIX shell and in Windows PowerShell. `payload.json` is a
+UTF-8 file with the payload, for example `{"action":"approve"}`. In a POSIX shell you can
+also write the payload on the command line: `--payload '{"action":"approve"}'`. Windows
+PowerShell 5.1 removes the inner double quotes, so `append` refuses that form there. Its
+`>` writes UTF-16, which `append` refuses too; this line writes a file that `append` reads:
+
+```powershell
+'{"action":"approve"}' | Set-Content -Encoding utf8 payload.json
 ```
 
 Verify return codes:
@@ -47,9 +56,11 @@ Append / init return codes:
 
 - `0` success
 - `2` nothing was written: caller error (invalid JSON payload, repeated key in the
-  payload, bad timestamp, ledger already exists), or `append` found no ledger or a
-  damaged one. One exception: if stdout does not take the confirmation, the row or the
-  new file is already there. Look with `head` before you repeat such a command
+  payload, bad timestamp, ledger already exists and is not empty), or `append` found no
+  ledger or a damaged one. One exception: if stdout does not take the confirmation, the
+  row or the new file is already there. Look with `head` before you repeat such a command
+
+`init` on an existing empty file leaves it as it is and returns `0`.
 
 `digest` and `head` return `0`, or `2` for a missing file or a damaged last row. An
 internal error returns `2` in every command.
@@ -75,8 +86,7 @@ cannot change them, for example in a CI artifact, a ticket or on another machine
 later run passes them back:
 
 ```
-python -m auditledger verify examples/healthy_ledger.jsonl --expect-entries 3 \
-     --expect-head f3b349562633d8018b3073b978f0a1c93e919d7942ad6e4f99cf7b513485d3a9
+python -m auditledger verify examples/healthy_ledger.jsonl --expect-entries 3 --expect-head f3b349562633d8018b3073b978f0a1c93e919d7942ad6e4f99cf7b513485d3a9
 ```
 
 A ledger that has grown since still passes against an old anchor. `AL-013` fires when

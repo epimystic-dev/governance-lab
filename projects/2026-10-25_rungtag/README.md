@@ -260,6 +260,12 @@ False-positive modes:
 - `RT-012` fires on a reviewer whose role really is called "author" or "worker".
 - `RT-013` fires on a form feed in front of a heading, as left by some page-based exports.
 
+## Changes in 0.2.1
+
+- The message for a file that cannot be opened gives the reason in the words of the system.
+  Before, it gave only the name of a Python class, such as `PermissionError`. The return code
+  stays 2.
+
 ## Changes in 0.2.0
 
 Transcripts that passed 0.1.0 can fail now. In particular, one checker block no longer

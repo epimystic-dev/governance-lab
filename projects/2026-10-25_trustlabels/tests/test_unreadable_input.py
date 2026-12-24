@@ -8,8 +8,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from tests.support import run_cli
+
+from trustlabels import cli
 
 PKG_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CASES = {
@@ -39,6 +42,23 @@ class UnreadableInput(unittest.TestCase):
             rc, out, err = run_cli([os.path.join(self.d, name)])
             self.assertEqual(rc, 2, name)
             self.assertIn("cannot read", err, name)
+
+    def test_message_gives_the_reason(self):
+        rc, out, err = run_cli([os.path.join(self.d, "utf16.json")])
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("byte 0xff in position 0", err)
+        self.assertNotIn("UnicodeDecodeError", err)
+
+    def test_reason_is_one_line_of_printable_ascii(self):
+        # Imitated, because the digit limit depends on the Python build.
+        path = os.path.join(self.d, "digits.json")
+        for error in (OSError, ValueError, RecursionError):
+            with self.subTest(error), \
+                    mock.patch.object(cli, "load", side_effect=error("too long\nverdict: \u200b")):
+                rc, out, err = run_cli([path])
+            self.assertEqual((rc, out), (2, ""))
+            self.assertEqual(err, f"trustlabels: cannot read {path!r} as UTF-8 JSON "
+                                  "(too long<U+000A>verdict: <U+200B>)\n")
 
     def test_subprocess_no_traceback(self):
         for name in dict(CASES, **LIMITS):

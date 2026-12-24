@@ -265,6 +265,12 @@ False-positive modes:
   U+200D occur in Persian and in emoji, and U+FE0F in emoji.
 - `TL-017` fires on a scheme of the host's own that the linter does not know.
 
+## Changes in 0.2.2
+
+- The message for a file that cannot be read as UTF-8 JSON gives the reason, for example that a
+  number has too many digits or which byte is wrong. Before, it gave only the name of a Python
+  class, such as `ValueError`. The return code stays 2.
+
 ## Changes in 0.2.1
 
 - A line break or a tab in the bundle is shown as `<U+000A>` or `<U+0009>` in the text report,

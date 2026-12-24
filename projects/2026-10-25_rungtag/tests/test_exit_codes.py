@@ -169,12 +169,13 @@ class UnreadableInput(unittest.TestCase):
         # File permissions differ between systems, so the refusal of the
         # system is imitated.
         def refuse(*args, **kwargs):
-            raise PermissionError(13, "Permission denied")
+            raise PermissionError(13, "Permission denied\n\u200b")
 
         with mock.patch.object(io_utils, "open", refuse, create=True):
             rc, out, err = run_cli([HEALTHY])
         self.assertEqual((rc, out), (2, ""))
         self.assertIn("cannot read", err)
+        self.assertIn("Permission denied<U+000A><U+200B>", err)
         self.assertNotIn("internal error", err)
         self.assertEqual(len(err.splitlines()), 1)
 

@@ -38,7 +38,7 @@ from .rules import ALL_RULES, scan
 from .io_utils import load, load_path
 
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 
 __all__ = [

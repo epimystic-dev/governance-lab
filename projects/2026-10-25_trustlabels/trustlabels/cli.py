@@ -158,7 +158,7 @@ def _check(args, stdout: TextIO, stderr: TextIO) -> int:
     except (OSError, ValueError, RecursionError) as e:
         # Binary or non-UTF-8 bytes, a number with too many digits and too deep nesting are
         # unreadable input: exit 2 with a message, never a traceback.
-        stderr.write(f"trustlabels: cannot read {path!r} as UTF-8 JSON ({e.__class__.__name__})\n")
+        stderr.write(f"trustlabels: cannot read {path!r} as UTF-8 JSON ({ascii_safe(e)})\n")
         return 2
     else:
         try:

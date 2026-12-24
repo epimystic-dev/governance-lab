@@ -150,7 +150,7 @@ def _check(args, stdout: TextIO, stderr: TextIO) -> int:
         text = load_path(path)
     except OSError as e:
         stderr.write(f"rungtag: cannot read {path!r} "
-                     f"({e.__class__.__name__})\n")
+                     f"({ascii_safe(e)})\n")
         return 2
     except UnicodeDecodeError as e:
         stderr.write(f"rungtag: {path} is not valid UTF-8 ({e.reason})\n")
